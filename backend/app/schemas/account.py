@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 SupportedCurrency = Literal["TND", "USD", "EUR"]
-AccountStatusLiteral = Literal["ACTIVE", "FROZEN", "CLOSED"]
+AccountStatusLiteral = Literal["ACTIVE", "FROZEN", "DORMANT", "CLOSED"]
 
 
 class AccountCreate(BaseModel):
@@ -28,3 +28,4 @@ class AccountResponse(BaseModel):
 
 class AccountStatusUpdate(BaseModel):
     status: AccountStatusLiteral
+    reason: str | None = Field(default=None, max_length=255)

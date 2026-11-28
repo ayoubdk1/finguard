@@ -1,6 +1,6 @@
 import base64
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -23,6 +23,7 @@ from app.security.dependencies import ensure_user_owns_account_id, get_current_u
 from app.security.permissions import Permission, has_permission
 from app.services.audit import get_client_ip, get_request_id, record_audit_event
 from app.services.ledger import (
+    get_active_holds_total,
     get_balance,
 )
 
@@ -156,14 +157,17 @@ def account_balance(
                 detail="Account not found",
             )
 
-        # 2. Calculate balance from ledger
-        balance = get_balance(db, account.id)
+        ledger_bal = get_balance(db, account.id)
+        holds_total = get_active_holds_total(db, account.id)
+        avail_bal = ledger_bal - holds_total
 
-        # 3. Return balance
         return BalanceResponse(
             account_id=account.id,
             currency=account.currency,
-            balance_cents=balance,
+            balance_cents=avail_bal,
+            ledger_balance_cents=ledger_bal,
+            available_balance_cents=avail_bal,
+            holds_total_cents=holds_total,
         )
 
 
@@ -334,11 +338,14 @@ def update_account_status(
             raise HTTPException(status_code=400, detail="Cannot change status of system accounts")
         if account.status == "CLOSED" and payload.status != "CLOSED":
             raise HTTPException(status_code=409, detail="Closed accounts cannot be reopened")
-        if payload.status == "CLOSED" and get_balance(db, account.id) != 0:
-            raise HTTPException(status_code=409, detail="Cannot close account with non-zero balance")
+        if payload.status == "CLOSED" and (get_balance(db, account.id) != 0 or get_active_holds_total(db, account.id) > 0):
+            raise HTTPException(status_code=409, detail="Cannot close account with non-zero balance or active holds")
 
         old_status = account.status
         account.status = payload.status
+        account.status_reason = payload.reason
+        account.status_changed_by = current_user.id
+        account.status_changed_at = datetime.now(timezone.utc)
         record_audit_event(
             db,
             action=f"ACCOUNT_STATUS_{payload.status}",

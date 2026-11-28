@@ -92,6 +92,10 @@ class Account(Base):
     account_type: Mapped[AccountType] = mapped_column(Enum(AccountType, name="account_type"))
     currency: Mapped[str] = mapped_column(String(3))  # ISO 4217, e.g. USD
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="ACTIVE", default="ACTIVE")
+    gl_code: Mapped[str | None] = mapped_column(String(16), ForeignKey("gl_accounts.code"), nullable=True)
+    status_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status_changed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     user: Mapped["User | None"] = relationship(back_populates="accounts")
@@ -103,7 +107,7 @@ class Account(Base):
     __table_args__ = (
         UniqueConstraint("id", "currency", name="uq_accounts_id_currency"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="ck_accounts_currency_format"),
-        CheckConstraint("status IN ('ACTIVE', 'FROZEN', 'CLOSED')", name="ck_accounts_status"),
+        CheckConstraint("status IN ('ACTIVE', 'FROZEN', 'DORMANT', 'CLOSED')", name="ck_accounts_status"),
     )
 
 class Transaction(Base):
@@ -492,3 +496,42 @@ class AccountBalance(Base):
     balance: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
     last_entry_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class GLAccount(Base):
+    __tablename__ = "gl_accounts"
+
+    code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    type: Mapped[str] = mapped_column(String(20), nullable=False)
+
+
+class BalanceHold(Base):
+    __tablename__ = "balance_holds"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("accounts.id"), nullable=False, index=True)
+    amount_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="ACTIVE", server_default="ACTIVE")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class HeldTransfer(Base):
+    __tablename__ = "held_transfers"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    source_account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("accounts.id"), nullable=False)
+    destination_account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("accounts.id"), nullable=False)
+    amount_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    description: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
+    hold_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("balance_holds.id"), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="PENDING", server_default="PENDING")
+    reason_codes: Mapped[list | None] = mapped_column(JSONB().with_variant(JSON(), "sqlite"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
