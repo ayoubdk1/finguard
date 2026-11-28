@@ -6,8 +6,9 @@ Create Date: 2026-11-27 23:45:00.000000
 """
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
+
+from alembic import op
 
 revision = "0021_holds_lifecycle_gl"
 down_revision = "0020_audit_chain_tx_immutable"
