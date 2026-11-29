@@ -364,3 +364,39 @@ def is_access_token_revoked(jti: str) -> bool:
     except Exception as exc:
         logger.warning("Redis jti revocation fallback: %s", exc)
     return False
+
+
+def create_step_up_token(user_id: UUID, *, amount_cents: int, destination_account_id: UUID) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(user_id),
+        "type": "step_up",
+        "amount_cents": amount_cents,
+        "destination_account_id": str(destination_account_id),
+        "iat": now,
+        "exp": now + timedelta(seconds=120),
+        "iss": JWT_ISSUER,
+        "aud": f"{JWT_AUDIENCE}:stepup",
+        "jti": str(uuid4()),
+    }
+    return jwt.encode(payload, get_jwt_secret(), algorithm=JWT_ALGORITHM)
+
+
+def verify_step_up_token(token: str, *, expected_user_id: UUID, expected_amount_cents: int, expected_destination_id: UUID) -> bool:
+    try:
+        claims = jwt.decode(
+            token,
+            get_jwt_secret(),
+            algorithms=[JWT_ALGORITHM],
+            issuer=JWT_ISSUER,
+            audience=f"{JWT_AUDIENCE}:stepup",
+            options={"require": ["sub", "type", "amount_cents", "destination_account_id", "iat", "exp", "iss", "aud", "jti"]},
+        )
+        return (
+            claims.get("type") == "step_up"
+            and claims.get("sub") == str(expected_user_id)
+            and int(claims.get("amount_cents", -1)) == expected_amount_cents
+            and claims.get("destination_account_id") == str(expected_destination_id)
+        )
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+        return False

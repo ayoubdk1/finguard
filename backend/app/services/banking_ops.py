@@ -16,8 +16,15 @@ from app.db.models import (
     EodRun,
     FeeSchedule,
     LedgerEntry,
+    ScheduledTransfer,
 )
-from app.services.ledger import compute_trial_balance
+from app.services.ledger import (
+    EntryInput,
+    InsufficientFunds,
+    compute_request_hash,
+    compute_trial_balance,
+    post_transaction,
+)
 
 CUTOFF_HOUR_UTC = 16
 
@@ -154,3 +161,39 @@ def register_beneficiary(
     db.add(ben)
     db.flush()
     return ben
+
+
+def execute_due_scheduled_transfers(db: Session, run_date: date | None = None) -> dict[str, int]:
+    today = run_date or date.today()
+    due = list(
+        db.scalars(
+            select(ScheduledTransfer)
+            .where(ScheduledTransfer.status == "SCHEDULED", ScheduledTransfer.schedule_date <= today)
+            .with_for_update(skip_locked=True)
+        ).all()
+    )
+    executed = 0
+    failed = 0
+    for sched in due:
+        idem_key = f"sched:{sched.id}:{sched.schedule_date.isoformat()}"
+        try:
+            tx = post_transaction(
+                session=db,
+                idempotency_key=idem_key,
+                idempotency_scope="system:scheduled_transfer",
+                request_hash=compute_request_hash({"scheduled_id": str(sched.id), "amount_cents": sched.amount_cents}),
+                entries=[
+                    EntryInput(sched.source_account_id, -sched.amount_cents),
+                    EntryInput(sched.destination_account_id, sched.amount_cents),
+                ],
+                description=sched.description or "Scheduled transfer",
+                commit=False,
+            )
+            sched.status = "EXECUTED"
+            sched.executed_tx_id = tx.id
+            executed += 1
+        except InsufficientFunds:
+            sched.status = "FAILED"
+            failed += 1
+    db.flush()
+    return {"executed": executed, "failed": failed}

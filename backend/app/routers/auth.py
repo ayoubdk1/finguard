@@ -55,6 +55,7 @@ from app.security.tokens import (
     create_access_token,
     create_mfa_token,
     create_password_reset_token,
+    create_step_up_token,
     get_active_sessions_for_user,
     get_refresh_token_family_id,
     issue_refresh_token,
@@ -375,3 +376,42 @@ def change_password(request: Request, payload: ChangePasswordRequest, current_us
 @router.get("/auth/me", response_model=RegisterResponse, status_code=status.HTTP_200_OK)
 def read_current_user(current_user: User = Depends(get_current_user)):
     return current_user
+
+
+@router.post("/auth/step-up", status_code=status.HTTP_200_OK)
+def issue_sca_step_up_token(
+    request: Request,
+    payload: dict = Body(...),
+    current_user: User = Depends(get_current_user),
+):
+    current_password = str(payload.get("current_password") or "")
+    totp_code = str(payload.get("totp_code") or "").strip()
+    amount_cents = int(payload.get("amount_cents") or 0)
+    dest_raw = str(payload.get("destination_account_id") or "")
+    if amount_cents <= 0 or not dest_raw:
+        raise HTTPException(status_code=422, detail="amount_cents (>0) and destination_account_id are required")
+    dest_id = UUID(dest_raw)
+
+    with SessionLocal() as session:
+        user = session.get(User, current_user.id)
+        if user is None or not user.password_hash or not verify_password(current_password, user.password_hash):
+            raise HTTPException(status_code=401, detail="Invalid credentials for step-up authentication")
+        if user.mfa_enabled and user.mfa_secret:
+            step = verify_totp_with_step(decrypt_mfa_secret(user.mfa_secret), totp_code, last_step=user.mfa_last_totp_step)
+            if step is None:
+                raise HTTPException(status_code=401, detail="Valid TOTP code required for step-up")
+            user.mfa_last_totp_step = step
+        step_tok = create_step_up_token(user.id, amount_cents=amount_cents, destination_account_id=dest_id)
+        record_audit_event(
+            session,
+            action="SCA_STEP_UP_ISSUED",
+            resource_type="USER",
+            resource_id=user.id,
+            actor_id=user.id,
+            actor_role=user.role,
+            ip_address=get_client_ip(request),
+            request_id=get_request_id(request),
+            after={"amount_cents": amount_cents, "destination_account_id": str(dest_id)},
+        )
+        session.commit()
+        return {"step_up_token": step_tok, "expires_in_seconds": 120}
