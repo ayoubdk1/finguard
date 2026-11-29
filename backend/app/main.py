@@ -19,7 +19,7 @@ from app.core.metrics import (
     render_prometheus_metrics,
 )
 from app.db.session import SessionLocal, engine  # noqa: F401
-from app.routers import accounts, admin, auth, fraud, transfers
+from app.routers import accounts, admin, auth, fraud, transfers, treasury
 from app.services.risk_assessment import assess_transaction_risk  # noqa: F401
 
 configure_json_logging()
@@ -244,3 +244,4 @@ app.include_router(accounts.router, tags=["accounts"])
 app.include_router(transfers.router, tags=["transfers"])
 app.include_router(fraud.router, tags=["fraud"])
 app.include_router(admin.router, tags=["admin"])
+app.include_router(treasury.router, tags=["treasury"])
