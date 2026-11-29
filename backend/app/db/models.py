@@ -97,6 +97,7 @@ class Account(Base):
     status_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status_changed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    account_number: Mapped[str | None] = mapped_column(String(34), unique=True, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     user: Mapped["User | None"] = relationship(back_populates="accounts")
@@ -723,4 +724,60 @@ class FraudThreshold(Base):
     hold_threshold: Mapped[int] = mapped_column(Integer, nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     approved_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class BusinessCalendar(Base):
+    __tablename__ = "business_calendar"
+
+    cal_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    is_business_day: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    holiday_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+
+class EodRun(Base):
+    __tablename__ = "eod_runs"
+
+    business_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="COMPLETED", server_default="COMPLETED")
+    trial_balance_ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    snapshots_written: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class AccountBalanceSnapshot(Base):
+    __tablename__ = "account_balance_snapshots"
+
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("accounts.id"), primary_key=True)
+    business_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    balance_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class FeeSchedule(Base):
+    __tablename__ = "fee_schedules"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    product: Mapped[str] = mapped_column(String(40), nullable=False)
+    customer_tier: Mapped[str] = mapped_column(String(20), nullable=False)
+    flat_cents: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    bps: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    min_cents: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
+    max_cents: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    valid_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Beneficiary(Base):
+    __tablename__ = "beneficiaries"
+    __table_args__ = (
+        UniqueConstraint("owner_user_id", "account_number", name="uq_beneficiaries_owner_acct"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    account_number: Mapped[str] = mapped_column(String(34), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cooling_off_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
