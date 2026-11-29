@@ -4,12 +4,14 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 
 from app.db.models import (
     Account,
     FraudAlert,
     FraudAlertStatus,
+    ModelRegistry,
     OutboxEvent,
     ProcessedEvent,
     User,
@@ -23,6 +25,7 @@ from app.security.tokens import (
     revoke_all_user_sessions,
 )
 from app.services.audit import get_client_ip, get_request_id, record_audit_event
+from app.services.ml_governance import deploy_model_version, get_active_fraud_thresholds, register_model_version
 from app.services.risk_assessment import assess_transaction_risk
 
 logger = logging.getLogger("finguard.security")
@@ -310,3 +313,54 @@ def get_event_monitoring(
         "processed_events": processed_events,
         "recent_events": recent_events,
     }
+
+
+class ModelRegisterRequest(BaseModel):
+    version: str = Field(min_length=1, max_length=40)
+    sha256: str = Field(min_length=64, max_length=64)
+    metrics: dict
+
+
+@router.post("/fraud/models", status_code=201)
+def register_fraud_model(body: ModelRegisterRequest, current_user: User = Depends(get_current_user)):
+    if not has_permission(current_user.role, Permission.USER_MANAGE):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as db:
+        rec = register_model_version(db, version=body.version, sha256=body.sha256, metrics=body.metrics)
+        db.commit()
+        return {"version": rec.version, "sha256": rec.sha256, "status": rec.status}
+
+
+@router.post("/fraud/models/{version}/deploy", status_code=200)
+def deploy_fraud_model(version: str, current_user: User = Depends(get_current_user)):
+    if not has_permission(current_user.role, Permission.USER_MANAGE):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as db:
+        rec = deploy_model_version(db, version=version, approver_id=current_user.id)
+        db.commit()
+        return {"version": rec.version, "status": rec.status, "deployed_at": rec.deployed_at.isoformat() if rec.deployed_at else None}
+
+
+@router.get("/fraud/models", status_code=200)
+def list_fraud_models(current_user: User = Depends(get_current_user)):
+    if not has_permission(current_user.role, Permission.FRAUD_ALERT_READ):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as db:
+        rows = db.scalars(select(ModelRegistry).order_by(ModelRegistry.created_at.desc())).all()
+        return [{"version": r.version, "sha256": r.sha256, "status": r.status, "metrics": r.metrics} for r in rows]
+
+
+@router.get("/fraud/thresholds", status_code=200)
+def read_active_fraud_thresholds(current_user: User = Depends(get_current_user)):
+    if not has_permission(current_user.role, Permission.FRAUD_ALERT_READ):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as db:
+        t = get_active_fraud_thresholds(db)
+        if t is None:
+            raise HTTPException(status_code=404, detail="No active fraud thresholds")
+        return {
+            "version": t.version,
+            "alert_threshold": t.alert_threshold,
+            "review_threshold": t.review_threshold,
+            "hold_threshold": t.hold_threshold,
+        }
