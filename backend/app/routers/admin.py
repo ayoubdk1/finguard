@@ -4,11 +4,13 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 
 from app.db.models import (
     ApprovalRequest,
     AuditLog,
+    ChangeRequest,
     LoginHistory,
     User,
 )
@@ -31,6 +33,7 @@ from app.security.tokens import (
     revoke_session_by_id,
 )
 from app.services.audit import get_client_ip, get_request_id, record_audit_event
+from app.services.maker_checker import approve_change_request, create_change_request, reject_change_request
 
 logger = logging.getLogger("finguard.security")
 ALLOWED_ROLES = {"CUSTOMER", "FRAUD_ANALYST", "AUDITOR", "ADMIN"}
@@ -460,3 +463,112 @@ def auditor_list_audit_log(
             ],
             "next_cursor": next_cursor,
         }
+
+
+class ChangeRequestCreate(BaseModel):
+    type: str
+    payload: dict
+    ttl_hours: int = 24
+
+
+@router.post("/admin/change-requests", status_code=status.HTTP_201_CREATED)
+def admin_create_change_request(
+    body: ChangeRequestCreate,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+):
+    if not has_permission(current_user.role, Permission.CHANGE_REQUEST):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as session:
+        cr = create_change_request(
+            session,
+            change_type=body.type,
+            payload=body.payload,
+            actor=current_user,
+            ttl_hours=body.ttl_hours,
+            ip_address=get_client_ip(request),
+            request_id=get_request_id(request),
+        )
+        session.commit()
+        return {
+            "id": str(cr.id),
+            "type": cr.type,
+            "status": cr.status,
+            "requested_by": str(cr.requested_by),
+            "expires_at": cr.expires_at.isoformat(),
+        }
+
+
+@router.get("/admin/change-requests", status_code=status.HTTP_200_OK)
+def admin_list_change_requests(
+    status_filter: str | None = None,
+    limit: int = Query(default=50, ge=1, le=500),
+    current_user: User = Depends(get_current_user),
+):
+    if not has_permission(current_user.role, Permission.CHANGE_REQUEST):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as session:
+        q = select(ChangeRequest).order_by(ChangeRequest.created_at.desc())
+        if status_filter:
+            q = q.where(ChangeRequest.status == status_filter.upper())
+        rows = session.scalars(q.limit(limit)).all()
+        return [
+            {
+                "id": str(r.id),
+                "type": r.type,
+                "payload": r.payload,
+                "status": r.status,
+                "requested_by": str(r.requested_by),
+                "approved_by": str(r.approved_by) if r.approved_by else None,
+                "expires_at": r.expires_at.isoformat(),
+                "created_at": r.created_at.isoformat(),
+                "resolved_at": r.resolved_at.isoformat() if r.resolved_at else None,
+            }
+            for r in rows
+        ]
+
+
+@router.post("/admin/change-requests/{change_request_id}/approve", status_code=status.HTTP_200_OK)
+def admin_approve_change_request(
+    change_request_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+):
+    if not has_permission(current_user.role, Permission.CHANGE_APPROVE):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as session:
+        cr, result = approve_change_request(
+            session,
+            change_request_id=change_request_id,
+            approver=current_user,
+            ip_address=get_client_ip(request),
+            request_id=get_request_id(request),
+        )
+        session.commit()
+        return {
+            "id": str(cr.id),
+            "type": cr.type,
+            "status": cr.status,
+            "approved_by": str(cr.approved_by),
+            "result": result,
+        }
+
+
+@router.post("/admin/change-requests/{change_request_id}/reject", status_code=status.HTTP_200_OK)
+def admin_reject_change_request(
+    change_request_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+):
+    if not has_permission(current_user.role, Permission.CHANGE_APPROVE):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as session:
+        cr = reject_change_request(
+            session,
+            change_request_id=change_request_id,
+            approver=current_user,
+            ip_address=get_client_ip(request),
+            request_id=get_request_id(request),
+        )
+        session.commit()
+        return {"id": str(cr.id), "type": cr.type, "status": cr.status}
