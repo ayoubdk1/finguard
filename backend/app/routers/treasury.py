@@ -5,12 +5,17 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app.db.models import Beneficiary, User
+from app.db.models import Beneficiary, ScheduledTransfer, User
 from app.db.session import SessionLocal
 from app.security.dependencies import get_current_user
 from app.security.permissions import Permission, has_permission
 from app.services.audit import get_client_ip, get_request_id, record_audit_event
-from app.services.banking_ops import calculate_scheduled_fee, register_beneficiary, run_eod_snapshot
+from app.services.banking_ops import (
+    calculate_scheduled_fee,
+    execute_due_scheduled_transfers,
+    register_beneficiary,
+    run_eod_snapshot,
+)
 from app.services.treasury import (
     compute_fx_exposure,
     create_fx_quote,
@@ -163,3 +168,59 @@ def quote_fee(product: str, customer_tier: str, amount_cents: int, _user: User =
     with SessionLocal() as db:
         fee = calculate_scheduled_fee(db, product=product, customer_tier=customer_tier, amount_cents=amount_cents)
         return {"product": product, "customer_tier": customer_tier, "amount_cents": amount_cents, "fee_cents": fee}
+
+
+class ScheduledTransferCreate(BaseModel):
+    source_account_id: UUID
+    destination_account_id: UUID
+    amount_cents: int = Field(gt=0)
+    description: str = Field(default="", max_length=255)
+    schedule_date: date
+
+
+@router.post("/transfers/scheduled", status_code=status.HTTP_201_CREATED)
+def create_scheduled_transfer(body: ScheduledTransferCreate, current_user: User = Depends(get_current_user)):
+    if not has_permission(current_user.role, Permission.TRANSFER_CREATE):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    if body.source_account_id == body.destination_account_id:
+        raise HTTPException(status_code=400, detail="Source and destination must differ")
+    with SessionLocal() as db:
+        sched = ScheduledTransfer(
+            user_id=current_user.id,
+            source_account_id=body.source_account_id,
+            destination_account_id=body.destination_account_id,
+            amount_cents=body.amount_cents,
+            description=body.description,
+            schedule_date=body.schedule_date,
+            status="SCHEDULED",
+        )
+        db.add(sched)
+        db.commit()
+        return {"id": str(sched.id), "status": sched.status, "schedule_date": sched.schedule_date.isoformat()}
+
+
+@router.post("/transfers/scheduled/{scheduled_id}/cancel", status_code=status.HTTP_200_OK)
+def cancel_scheduled_transfer(scheduled_id: UUID, current_user: User = Depends(get_current_user)):
+    with SessionLocal() as db:
+        sched = db.scalar(
+            select(ScheduledTransfer)
+            .where(ScheduledTransfer.id == scheduled_id, ScheduledTransfer.user_id == current_user.id)
+            .with_for_update()
+        )
+        if sched is None:
+            raise HTTPException(status_code=404, detail="Scheduled transfer not found")
+        if sched.status != "SCHEDULED":
+            raise HTTPException(status_code=409, detail=f"Cannot cancel transfer in status {sched.status}")
+        sched.status = "CANCELLED"
+        db.commit()
+        return {"id": str(sched.id), "status": sched.status}
+
+
+@router.post("/admin/transfers/scheduled/run", status_code=status.HTTP_200_OK)
+def run_scheduled_transfers_job(run_date: date | None = None, current_user: User = Depends(get_current_user)):
+    if not has_permission(current_user.role, Permission.USER_MANAGE):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as db:
+        result = execute_due_scheduled_transfers(db, run_date=run_date)
+        db.commit()
+        return result
