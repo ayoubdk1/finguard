@@ -1,9 +1,11 @@
 import base64
+import csv
+import io
 import logging
 from datetime import datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
@@ -11,6 +13,7 @@ from app.db.models import (
     Account,
     AccountType,
     LedgerEntry,
+    Notification,
     Transaction,
     User,
 )
@@ -246,6 +249,7 @@ def account_statement(
     account_id: UUID,
     from_date: datetime | None = None,
     to_date: datetime | None = None,
+    format: str = Query(default="json", pattern="^(json|csv)$"),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
@@ -304,6 +308,29 @@ def account_statement(
             })
 
         closing_balance = opening_balance + period_sum
+        if format == "csv":
+            buf = io.StringIO()
+            writer = csv.writer(buf)
+            writer.writerow(["entry_id", "transaction_id", "created_at", "description", "amount_cents", "currency", "running_balance_cents"])
+            for item in entries:
+                writer.writerow([
+                    item["entry_id"],
+                    item["transaction_id"],
+                    item["created_at"],
+                    item["description"],
+                    item["amount_cents"],
+                    item["currency"],
+                    item["running_balance_cents"],
+                ])
+            return Response(
+                content=buf.getvalue(),
+                media_type="text/csv",
+                headers={
+                    "Content-Disposition": f'attachment; filename="statement-{account.id}.csv"',
+                    "X-Opening-Balance-Cents": str(opening_balance),
+                    "X-Closing-Balance-Cents": str(closing_balance),
+                },
+            )
         return {
             "account_id": str(account_id),
             "currency": account.currency,
@@ -361,3 +388,48 @@ def update_account_status(
         db.commit()
         db.refresh(account)
         return account
+
+
+@router.get("/notifications")
+def list_my_notifications(
+    limit: int = Query(default=50, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+):
+    with SessionLocal() as db:
+        rows = db.scalars(
+            select(Notification)
+            .where(Notification.user_id == current_user.id)
+            .order_by(Notification.created_at.desc())
+            .limit(limit)
+        ).all()
+        return [
+            {
+                "id": str(n.id),
+                "event_type": n.event_type,
+                "title": n.title,
+                "body": n.body,
+                "read_at": n.read_at.isoformat() if n.read_at else None,
+                "created_at": n.created_at.isoformat(),
+            }
+            for n in rows
+        ]
+
+
+@router.post("/notifications/{notification_id}/read")
+def mark_notification_read(
+    notification_id: UUID,
+    current_user: User = Depends(get_current_user),
+):
+    with SessionLocal() as db:
+        notif = db.scalar(
+            select(Notification).where(
+                Notification.id == notification_id,
+                Notification.user_id == current_user.id,
+            )
+        )
+        if notif is None:
+            raise HTTPException(status_code=404, detail="Notification not found")
+        if notif.read_at is None:
+            notif.read_at = datetime.now(timezone.utc)
+            db.commit()
+        return {"id": str(notif.id), "read_at": notif.read_at.isoformat()}
