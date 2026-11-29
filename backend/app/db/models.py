@@ -532,6 +532,7 @@ class HeldTransfer(Base):
     description: Mapped[str] = mapped_column(String(255), nullable=False, default="", server_default="")
     hold_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("balance_holds.id"), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="PENDING", server_default="PENDING")
+    hold_type: Mapped[str] = mapped_column(String(20), nullable=False, default="FRAUD", server_default="FRAUD")
     reason_codes: Mapped[list | None] = mapped_column(JSONB().with_variant(JSON(), "sqlite"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -634,3 +635,67 @@ class FXQuote(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class LimitProfile(Base):
+    __tablename__ = "limit_profiles"
+
+    kyc_tier: Mapped[str] = mapped_column(String(20), primary_key=True)
+    single_tx_limit_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    daily_limit_cents: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class Customer(Base):
+    __tablename__ = "customers"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, unique=True)
+    legal_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    dob: Mapped[date] = mapped_column(Date, nullable=False)
+    nationality: Mapped[str] = mapped_column(String(3), nullable=False)
+    national_id_encrypted: Mapped[str] = mapped_column(String(512), nullable=False)
+    address_encrypted: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    kyc_status: Mapped[str] = mapped_column(String(20), nullable=False, default="PENDING", server_default="PENDING")
+    kyc_tier: Mapped[str] = mapped_column(String(20), ForeignKey("limit_profiles.kyc_tier"), nullable=False, default="TIER_1", server_default="TIER_1")
+    risk_rating: Mapped[str] = mapped_column(String(16), nullable=False, default="LOW", server_default="LOW")
+    next_review_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    legal_hold: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class KycDocument(Base):
+    __tablename__ = "kyc_documents"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("customers.id"), nullable=False)
+    doc_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    storage_ref: Mapped[str] = mapped_column(String(255), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    verified_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    expires_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class AmlAlert(Base):
+    __tablename__ = "aml_alerts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("accounts.id"), nullable=False)
+    scenario: Mapped[str] = mapped_column(String(40), nullable=False)
+    score: Mapped[int] = mapped_column(Integer, nullable=False)
+    details: Mapped[dict | None] = mapped_column(JSONB().with_variant(JSON(), "sqlite"), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="OPEN", server_default="OPEN")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class AmlCase(Base):
+    __tablename__ = "aml_cases"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    alert_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("aml_alerts.id"), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="OPEN", server_default="OPEN")
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    narrative: Mapped[str] = mapped_column(String(1000), nullable=False, default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

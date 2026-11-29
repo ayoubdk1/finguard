@@ -6,6 +6,7 @@ class Role(StrEnum):
     ADMIN = "ADMIN"
     FRAUD_ANALYST = "FRAUD_ANALYST"
     AUDITOR = "AUDITOR"
+    COMPLIANCE_OFFICER = "COMPLIANCE_OFFICER"
 
 
 class Permission(StrEnum):
@@ -23,6 +24,7 @@ class Permission(StrEnum):
     AUDIT_READ = "audit:read"
     CHANGE_REQUEST = "change:request"
     CHANGE_APPROVE = "change:approve"
+    COMPLIANCE_MANAGE = "compliance:manage"
 
 
 ROLE_PERMISSIONS: dict[str, frozenset[Permission]] = {
@@ -38,6 +40,11 @@ ROLE_PERMISSIONS: dict[str, frozenset[Permission]] = {
         Permission.MONITORING_READ,
         Permission.FRAUD_ALERT_READ,
         Permission.FRAUD_ALERT_RESOLVE,
+    }),
+    Role.COMPLIANCE_OFFICER: frozenset({
+        Permission.ACCOUNT_READ_ALL,
+        Permission.COMPLIANCE_MANAGE,
+        Permission.AUDIT_READ,
     }),
     Role.AUDITOR: frozenset({
         Permission.ACCOUNT_READ_ALL,

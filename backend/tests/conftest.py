@@ -110,8 +110,8 @@ def client(session, monkeypatch):
     )
     from app.db import session as db_session_module
     from app.security import dependencies as sec_deps
-    from app.routers import accounts as r_accounts, admin as r_admin, auth as r_auth, fraud as r_fraud, transfers as r_transfers, treasury as r_treasury
-    for mod in (db_session_module, r_accounts, r_admin, r_auth, r_fraud, r_transfers, r_treasury, sec_deps):
+    from app.routers import accounts as r_accounts, admin as r_admin, auth as r_auth, fraud as r_fraud, compliance as r_compliance, transfers as r_transfers, treasury as r_treasury
+    for mod in (db_session_module, r_accounts, r_admin, r_auth, r_fraud, r_compliance, r_transfers, r_treasury, sec_deps):
         monkeypatch.setattr(mod, "SessionLocal", test_session_factory)
 
     with TestClient(api_module.app) as test_client:
