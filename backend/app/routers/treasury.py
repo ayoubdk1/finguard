@@ -1,0 +1,104 @@
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field
+
+from app.db.models import User
+from app.db.session import SessionLocal
+from app.security.dependencies import get_current_user
+from app.security.permissions import Permission, has_permission
+from app.services.audit import get_client_ip, get_request_id, record_audit_event
+from app.services.treasury import (
+    compute_fx_exposure,
+    create_fx_quote,
+    import_bank_statement_csv,
+    match_bank_statements,
+    open_dispute_with_provisional_credit,
+    resolve_dispute,
+)
+
+router = APIRouter()
+
+
+class FXQuoteCreate(BaseModel):
+    base_currency: str = Field(min_length=3, max_length=3)
+    target_currency: str = Field(min_length=3, max_length=3)
+    source_amount_cents: int = Field(gt=0)
+
+
+class DisputeCreate(BaseModel):
+    transaction_id: UUID
+    reason: str
+
+
+class DisputeResolve(BaseModel):
+    outcome: str
+
+
+class BankStatementImport(BaseModel):
+    csv_content: str = Field(min_length=10)
+
+
+@router.post("/fx/quotes", status_code=status.HTTP_201_CREATED)
+def lock_fx_quote(body: FXQuoteCreate, current_user: User = Depends(get_current_user)):
+    with SessionLocal() as db:
+        q = create_fx_quote(
+            db,
+            user_id=current_user.id,
+            base_currency=body.base_currency.upper(),
+            target_currency=body.target_currency.upper(),
+            source_amount_cents=body.source_amount_cents,
+        )
+        db.commit()
+        return {
+            "quote_id": str(q.id),
+            "base_currency": q.base_currency,
+            "target_currency": q.target_currency,
+            "rate_scaled": q.rate_scaled,
+            "fee_bps": q.fee_bps,
+            "source_amount_cents": q.source_amount_cents,
+            "converted_amount_cents": q.converted_amount_cents,
+            "fee_cents": q.fee_cents,
+            "expires_at": q.expires_at.isoformat(),
+        }
+
+
+@router.get("/fx/exposure", status_code=status.HTTP_200_OK)
+def get_fx_exposure(current_user: User = Depends(get_current_user)):
+    if not has_permission(current_user.role, Permission.MONITORING_READ):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as db:
+        return compute_fx_exposure(db)
+
+
+@router.post("/disputes", status_code=status.HTTP_201_CREATED)
+def open_dispute(body: DisputeCreate, request: Request, current_user: User = Depends(get_current_user)):
+    if not has_permission(current_user.role, Permission.FRAUD_ALERT_RESOLVE):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as db:
+        d = open_dispute_with_provisional_credit(db, transaction_id=body.transaction_id, opened_by=current_user.id, reason=body.reason)
+        record_audit_event(db, action="DISPUTE_OPENED", resource_type="DISPUTE", resource_id=d.id, actor_id=current_user.id, actor_role=current_user.role, ip_address=get_client_ip(request), request_id=get_request_id(request), after={"reason": d.reason, "status": d.status})
+        db.commit()
+        return {"dispute_id": str(d.id), "status": d.status, "provisional_tx_id": str(d.provisional_tx_id), "deadline_at": d.deadline_at.isoformat()}
+
+
+@router.post("/disputes/{dispute_id}/resolve", status_code=status.HTTP_200_OK)
+def resolve_dispute_endpoint(dispute_id: UUID, body: DisputeResolve, request: Request, current_user: User = Depends(get_current_user)):
+    if not has_permission(current_user.role, Permission.FRAUD_ALERT_RESOLVE):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as db:
+        d = resolve_dispute(db, dispute_id=dispute_id, outcome=body.outcome)
+        record_audit_event(db, action="DISPUTE_RESOLVED", resource_type="DISPUTE", resource_id=d.id, actor_id=current_user.id, actor_role=current_user.role, ip_address=get_client_ip(request), request_id=get_request_id(request), after={"status": d.status})
+        db.commit()
+        return {"dispute_id": str(d.id), "status": d.status}
+
+
+@router.post("/reconciliation/statements/import", status_code=status.HTTP_200_OK)
+def import_and_match_bank_statement(body: BankStatementImport, current_user: User = Depends(get_current_user)):
+    if not has_permission(current_user.role, Permission.USER_MANAGE):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as db:
+        imported = import_bank_statement_csv(db, body.csv_content)
+        result = match_bank_statements(db)
+        db.commit()
+        return {"imported": imported, **result}
