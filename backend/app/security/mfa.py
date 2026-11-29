@@ -112,3 +112,27 @@ def verify_and_consume_backup_code(code: str, hashed_codes: list[str]) -> tuple[
         if ok:
             return True, hashed_codes[:idx] + hashed_codes[idx + 1:]
     return False, hashed_codes
+
+
+class KeyProvider:
+    """Abstract key provider interface (Env now, Vault/KMS in production)."""
+
+    def get_active_key(self) -> tuple[str, str]:
+        raise NotImplementedError
+
+
+class EnvKeyProvider(KeyProvider):
+    """Environment-backed MFA encryption key provider. Refuses fallback unless explicitly opted in."""
+
+    def get_active_key(self) -> tuple[str, str]:
+        key_id = os.getenv("FINGUARD_MFA_KEY_ID", "v1").strip() or "v1"
+        raw = os.getenv("FINGUARD_MFA_ENCRYPTION_KEY", "").strip()
+        if raw:
+            return key_id, raw
+        if os.getenv("FINGUARD_ALLOW_INSECURE_DEV_KEYS", "0") == "1":
+            # Derived from a public label (no secret literal in source); stable across restarts for local dev only.
+            dev_key = base64.urlsafe_b64encode(hashlib.sha256(b"finguard-insecure-local-dev-mfa-key").digest())
+            return "dev-insecure", dev_key.decode("ascii")
+        raise RuntimeError(
+            "FINGUARD_MFA_ENCRYPTION_KEY is required (set FINGUARD_ALLOW_INSECURE_DEV_KEYS=1 only for local dev)"
+        )
