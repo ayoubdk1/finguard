@@ -1,13 +1,16 @@
+from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
-from app.db.models import User
+from app.db.models import Beneficiary, User
 from app.db.session import SessionLocal
 from app.security.dependencies import get_current_user
 from app.security.permissions import Permission, has_permission
 from app.services.audit import get_client_ip, get_request_id, record_audit_event
+from app.services.banking_ops import calculate_scheduled_fee, register_beneficiary, run_eod_snapshot
 from app.services.treasury import (
     compute_fx_exposure,
     create_fx_quote,
@@ -102,3 +105,61 @@ def import_and_match_bank_statement(body: BankStatementImport, current_user: Use
         result = match_bank_statements(db)
         db.commit()
         return {"imported": imported, **result}
+
+
+class BeneficiaryCreate(BaseModel):
+    account_number: str = Field(min_length=15, max_length=34)
+    name: str = Field(min_length=2, max_length=120)
+
+
+@router.post("/beneficiaries", status_code=status.HTTP_201_CREATED)
+def add_beneficiary(body: BeneficiaryCreate, current_user: User = Depends(get_current_user)):
+    with SessionLocal() as db:
+        ben = register_beneficiary(db, owner_user_id=current_user.id, account_number=body.account_number, name=body.name)
+        db.commit()
+        return {
+            "id": str(ben.id),
+            "account_number": ben.account_number,
+            "name": ben.name,
+            "cooling_off_until": ben.cooling_off_until.isoformat(),
+        }
+
+
+@router.get("/beneficiaries", status_code=status.HTTP_200_OK)
+def list_beneficiaries(current_user: User = Depends(get_current_user)):
+    with SessionLocal() as db:
+        rows = db.scalars(
+            select(Beneficiary).where(Beneficiary.owner_user_id == current_user.id).order_by(Beneficiary.created_at.desc())
+        ).all()
+        return [
+            {
+                "id": str(b.id),
+                "account_number": b.account_number,
+                "name": b.name,
+                "cooling_off_until": b.cooling_off_until.isoformat(),
+            }
+            for b in rows
+        ]
+
+
+@router.post("/admin/eod/run", status_code=status.HTTP_200_OK)
+def trigger_eod_run(business_date: date | None = None, current_user: User = Depends(get_current_user)):
+    if not has_permission(current_user.role, Permission.USER_MANAGE):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    target_date = business_date or date.today()
+    with SessionLocal() as db:
+        run = run_eod_snapshot(db, target_date)
+        db.commit()
+        return {
+            "business_date": run.business_date.isoformat(),
+            "status": run.status,
+            "trial_balance_ok": run.trial_balance_ok,
+            "snapshots_written": run.snapshots_written,
+        }
+
+
+@router.get("/fees/quote", status_code=status.HTTP_200_OK)
+def quote_fee(product: str, customer_tier: str, amount_cents: int, _user: User = Depends(get_current_user)):
+    with SessionLocal() as db:
+        fee = calculate_scheduled_fee(db, product=product, customer_tier=customer_tier, amount_cents=amount_cents)
+        return {"product": product, "customer_tier": customer_tier, "amount_cents": amount_cents, "fee_cents": fee}
