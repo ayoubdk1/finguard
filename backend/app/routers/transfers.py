@@ -13,8 +13,10 @@ from app.db.models import (
     Account,
     AccountType,
     ApprovalRequest,
+    BalanceHold,
     FraudAlert,
     FraudAlertStatus,
+    HeldTransfer,
     LedgerEntry,
     Transaction,
     TransactionStatus,
@@ -36,6 +38,7 @@ from app.services.ledger import (
     InvalidTransaction,
     LedgerError,
     compute_request_hash,
+    create_balance_hold,
     get_balance,
     post_transaction,
 )
@@ -870,3 +873,146 @@ def approve_deposit_request(approval_id: UUID, request: Request, current_user: U
         record_audit_event(db, action="DEPOSIT_APPROVED", resource_type="DEPOSIT", resource_id=tx.id, actor_id=current_user.id, ip_address=get_client_ip(request), request_id=get_request_id(request), details={"approval_id": str(req.id), "amount_cents": amt})
         db.commit()
         return {"id": str(req.id), "status": req.status, "transaction_id": str(tx.id)}
+
+
+@router.post("/transfers/held", status_code=202)
+def create_held_transfer(
+    data: TransferCreate,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+):
+    if not has_permission(current_user.role, Permission.TRANSFER_CREATE):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    if data.source_account_id == data.destination_account_id:
+        raise HTTPException(status_code=400, detail="Cannot transfer to the same account")
+    ensure_user_owns_account_id(data.source_account_id, current_user, require_write=True)
+
+    with SessionLocal() as db:
+        src = db.get(Account, data.source_account_id)
+        dst = db.get(Account, data.destination_account_id)
+        if src is None or dst is None:
+            raise HTTPException(status_code=404, detail="Account not found")
+        if src.currency != dst.currency:
+            raise HTTPException(status_code=400, detail="Held transfers require matching currency")
+        try:
+            hold = create_balance_hold(
+                db,
+                account_id=src.id,
+                amount_cents=data.amount_cents,
+                currency=src.currency,
+                source_type="HELD_TRANSFER",
+            )
+            held = HeldTransfer(
+                source_account_id=src.id,
+                destination_account_id=dst.id,
+                amount_cents=data.amount_cents,
+                currency=src.currency,
+                description=data.description,
+                hold_id=hold.id,
+                status="PENDING",
+                reason_codes=["MANUAL_HOLD"],
+            )
+            db.add(held)
+            db.flush()
+            hold.source_id = held.id
+            record_audit_event(
+                db,
+                action="HELD_TRANSFER_CREATED",
+                resource_type="HELD_TRANSFER",
+                resource_id=held.id,
+                actor_id=current_user.id,
+                actor_role=current_user.role,
+                ip_address=get_client_ip(request),
+                request_id=get_request_id(request),
+                after={"hold_id": str(hold.id), "amount_cents": data.amount_cents},
+            )
+            db.commit()
+            return {"held_transfer_id": str(held.id), "hold_id": str(hold.id), "status": held.status}
+        except InsufficientFunds as exc:
+            db.rollback()
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except InvalidTransaction as exc:
+            db.rollback()
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/transfers/held/{held_id}/approve", status_code=200)
+def approve_held_transfer(
+    held_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+):
+    if not has_permission(current_user.role, Permission.FRAUD_ALERT_RESOLVE):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as db:
+        held = db.scalar(select(HeldTransfer).where(HeldTransfer.id == held_id).with_for_update())
+        if held is None:
+            raise HTTPException(status_code=404, detail="Held transfer not found")
+        if held.status != "PENDING":
+            raise HTTPException(status_code=409, detail=f"Held transfer already {held.status}")
+        tx = post_transaction(
+            session=db,
+            idempotency_key=f"held:{held.id}",
+            idempotency_scope="system:held_approve",
+            request_hash=compute_request_hash({"held_id": str(held.id)}),
+            entries=[
+                EntryInput(held.source_account_id, -held.amount_cents),
+                EntryInput(held.destination_account_id, held.amount_cents),
+            ],
+            description=held.description,
+            capture_hold_id=held.hold_id,
+            commit=False,
+        )
+        held.status = "APPROVED"
+        held.resolved_at = datetime.now(timezone.utc)
+        held.resolved_by = current_user.id
+        record_audit_event(
+            db,
+            action="HELD_TRANSFER_APPROVED",
+            resource_type="HELD_TRANSFER",
+            resource_id=held.id,
+            actor_id=current_user.id,
+            actor_role=current_user.role,
+            ip_address=get_client_ip(request),
+            request_id=get_request_id(request),
+            before={"status": "PENDING"},
+            after={"status": "APPROVED", "transaction_id": str(tx.id)},
+        )
+        db.commit()
+        return {"held_transfer_id": str(held.id), "status": "APPROVED", "transaction_id": str(tx.id)}
+
+
+@router.post("/transfers/held/{held_id}/reject", status_code=200)
+def reject_held_transfer(
+    held_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+):
+    if not has_permission(current_user.role, Permission.FRAUD_ALERT_RESOLVE):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    with SessionLocal() as db:
+        held = db.scalar(select(HeldTransfer).where(HeldTransfer.id == held_id).with_for_update())
+        if held is None:
+            raise HTTPException(status_code=404, detail="Held transfer not found")
+        if held.status != "PENDING":
+            raise HTTPException(status_code=409, detail=f"Held transfer already {held.status}")
+        hold = db.scalar(select(BalanceHold).where(BalanceHold.id == held.hold_id).with_for_update())
+        if hold is not None and hold.status == "ACTIVE":
+            hold.status = "RELEASED"
+        held.status = "REJECTED"
+        held.resolved_at = datetime.now(timezone.utc)
+        held.resolved_by = current_user.id
+        record_audit_event(
+            db,
+            action="HELD_TRANSFER_REJECTED",
+            resource_type="HELD_TRANSFER",
+            resource_id=held.id,
+            actor_id=current_user.id,
+            actor_role=current_user.role,
+            ip_address=get_client_ip(request),
+            request_id=get_request_id(request),
+            before={"status": "PENDING"},
+            after={"status": "REJECTED"},
+        )
+        db.commit()
+        return {"held_transfer_id": str(held.id), "status": "REJECTED"}

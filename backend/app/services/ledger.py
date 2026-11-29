@@ -3,6 +3,7 @@ import json
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from sqlalchemy import func, select
@@ -14,6 +15,8 @@ from app.db.models import (
     Account,
     AccountBalance,
     AccountType,
+    BalanceHold,
+    GLAccount,
     LedgerEntry,
     Transaction,
     TransactionStatus,
@@ -61,6 +64,60 @@ def get_balance(session: Session, account_id: uuid.UUID) -> int:
     return int(val or 0)
 
 
+def get_active_holds_total(session: Session, account_id: uuid.UUID) -> int:
+    now = datetime.now(timezone.utc)
+    val = session.scalar(
+        select(func.coalesce(func.sum(BalanceHold.amount_cents), 0)).where(
+            BalanceHold.account_id == account_id,
+            BalanceHold.status == "ACTIVE",
+            (BalanceHold.expires_at.is_(None)) | (BalanceHold.expires_at > now),
+        )
+    )
+    return int(val or 0)
+
+
+def get_available_balance(session: Session, account_id: uuid.UUID) -> int:
+    return get_balance(session, account_id) - get_active_holds_total(session, account_id)
+
+
+def create_balance_hold(
+    session: Session,
+    *,
+    account_id: uuid.UUID,
+    amount_cents: int,
+    currency: str,
+    source_type: str,
+    source_id: uuid.UUID | None = None,
+    expires_at: datetime | None = None,
+) -> BalanceHold:
+    if amount_cents <= 0:
+        raise InvalidTransaction("hold amount must be positive")
+    acct = session.scalar(
+        select(Account)
+        .where(Account.id == account_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if acct is None:
+        raise AccountNotFound(f"account {account_id} not found")
+    if getattr(acct, "status", "ACTIVE") != "ACTIVE":
+        raise InvalidTransaction(f"account {account_id} is {acct.status}")
+    if acct.account_type == AccountType.CUSTOMER and get_available_balance(session, acct.id) < amount_cents:
+        raise InsufficientFunds(f"insufficient available funds in account {acct.id}")
+    hold = BalanceHold(
+        account_id=acct.id,
+        amount_cents=amount_cents,
+        currency=currency,
+        source_type=source_type,
+        source_id=source_id,
+        status="ACTIVE",
+        expires_at=expires_at,
+    )
+    session.add(hold)
+    session.flush()
+    return hold
+
+
 
 def _find_by_key(session: Session, key: str, scope: str = "global") -> Transaction | None:
     return session.scalar(
@@ -81,6 +138,7 @@ def post_transaction(
     idempotency_scope: str = "global",
     request_hash: str | None = None,
     original_transaction_id: uuid.UUID | None = None,
+    capture_hold_id: uuid.UUID | None = None,
     commit: bool = True,
 ) -> Transaction:
     # 1. Validate the request itself (R1, R3, I1, I9)
@@ -146,9 +204,32 @@ def post_transaction(
     for e in entries:
         deltas[e.account_id] += e.amount
 
+    if capture_hold_id is not None:
+        hold = session.scalar(
+            select(BalanceHold)
+            .where(BalanceHold.id == capture_hold_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if hold is None or hold.status != "ACTIVE":
+            if commit:
+                session.rollback()
+            raise InvalidTransaction("balance hold is not active")
+        hold.status = "CAPTURED"
+        session.flush()
+
     for acct in accounts:
+        acct_status = getattr(acct, "status", "ACTIVE")
+        if acct_status == "CLOSED":
+            if commit:
+                session.rollback()
+            raise InvalidTransaction(f"account {acct.id} is CLOSED")
+        if acct_status == "FROZEN" and deltas[acct.id] < 0:
+            if commit:
+                session.rollback()
+            raise InvalidTransaction(f"account {acct.id} is FROZEN and cannot be debited")
         if acct.account_type == AccountType.CUSTOMER and deltas[acct.id] < 0:
-            if get_balance(session, acct.id) + deltas[acct.id] < 0:
+            if get_available_balance(session, acct.id) + deltas[acct.id] < 0:
                 if commit:
                     session.rollback()
                 raise InsufficientFunds(f"insufficient funds in account {acct.id}")
@@ -241,3 +322,51 @@ def verify_balance_projections(session: Session) -> list[dict[str, Any]]:
                 }
             )
     return mismatches
+
+
+def _infer_gl_type(acct_type: AccountType, acct_name: str, gl_type: str | None) -> str:
+    if gl_type:
+        return gl_type
+    if acct_type == AccountType.CUSTOMER:
+        return "LIABILITY"
+    if acct_name == "SYSTEM_FX_FEE_REVENUE":
+        return "INCOME"
+    return "ASSET"
+
+
+def compute_trial_balance(session: Session) -> dict[str, dict[str, Any]]:
+    """Compute per-currency trial balance asserting assets == liabilities + equity + (income - expense)."""
+    rows = session.execute(
+        select(
+            LedgerEntry.currency,
+            Account.account_type,
+            Account.name,
+            GLAccount.type,
+            func.coalesce(func.sum(LedgerEntry.amount), 0),
+        )
+        .join(Account, Account.id == LedgerEntry.account_id)
+        .outerjoin(GLAccount, GLAccount.code == Account.gl_code)
+        .group_by(LedgerEntry.currency, Account.account_type, Account.name, GLAccount.type)
+    ).all()
+
+    by_ccy: dict[str, dict[str, int]] = defaultdict(
+        lambda: {"ASSET": 0, "LIABILITY": 0, "EQUITY": 0, "INCOME": 0, "EXPENSE": 0}
+    )
+    for ccy, acct_type, acct_name, gl_type, total in rows:
+        bucket = _infer_gl_type(acct_type, acct_name, gl_type)
+        amt = int(total or 0)
+        if bucket in ("ASSET", "EXPENSE"):
+            by_ccy[ccy][bucket] += -amt
+        else:
+            by_ccy[ccy][bucket] += amt
+
+    report: dict[str, dict[str, Any]] = {}
+    for ccy, totals in by_ccy.items():
+        lhs = totals["ASSET"]
+        rhs = totals["LIABILITY"] + totals["EQUITY"] + (totals["INCOME"] - totals["EXPENSE"])
+        report[ccy] = {
+            **totals,
+            "balanced": lhs == rhs,
+            "difference": lhs - rhs,
+        }
+    return report

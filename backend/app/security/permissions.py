@@ -21,6 +21,8 @@ class Permission(StrEnum):
     FRAUD_ALERT_RESOLVE = "fraud_alert:resolve"
     USER_MANAGE = "user:manage"
     AUDIT_READ = "audit:read"
+    CHANGE_REQUEST = "change:request"
+    CHANGE_APPROVE = "change:approve"
 
 
 ROLE_PERMISSIONS: dict[str, frozenset[Permission]] = {
