@@ -7,6 +7,7 @@ import time
 import uuid
 from pathlib import Path
 
+from fastapi import APIRouter as _APIRouter
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, select, text
@@ -18,6 +19,7 @@ from app.core.metrics import (
     OUTBOX_DEAD_COUNT,
     render_prometheus_metrics,
 )
+from app.core.problem_details import register_problem_details_handlers as _register_problem_details
 from app.db.session import SessionLocal, engine  # noqa: F401
 from app.routers import accounts, admin, auth, compliance, fraud, transfers, treasury
 from app.services.risk_assessment import assess_transaction_risk  # noqa: F401
@@ -246,3 +248,24 @@ app.include_router(fraud.router, tags=["fraud"])
 app.include_router(admin.router, tags=["admin"])
 app.include_router(treasury.router, tags=["treasury"])
 app.include_router(compliance.router, tags=["compliance"])
+
+
+
+_register_problem_details(app)
+
+_v1_router = _APIRouter(prefix="/v1")
+_v1_router.include_router(auth.router, tags=["auth"])
+_v1_router.include_router(accounts.router, tags=["accounts"])
+_v1_router.include_router(transfers.router, tags=["transfers"])
+_v1_router.include_router(fraud.router, tags=["fraud"])
+_v1_router.include_router(admin.router, tags=["admin"])
+_v1_router.include_router(treasury.router, tags=["treasury"])
+_v1_router.include_router(compliance.router, tags=["compliance"])
+app.include_router(_v1_router)
+
+@app.middleware("http")
+async def _api_version_header_middleware(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/v1/"):
+        response.headers.setdefault("X-API-Version", "v1")
+    return response
