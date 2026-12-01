@@ -12,6 +12,8 @@ import {
   resetAuthClientState,
   setTokens,
   setUnauthorizedHandler,
+  logoutUser,
+  listAdminUsers,
 } from './api'
 
 // ============================================
@@ -61,6 +63,7 @@ describe('FinGuard Transfer API', () => {
             '/api/transfers',
             {
                 method: 'POST',
+                credentials: 'include',
 
                 headers: {
                     'Content-Type': 'application/json',
@@ -232,5 +235,60 @@ describe('Single-Flight Auth Refresh & Circuit Breaker', () => {
         // Resetting tokens on login re-enables refresh
         setTokens('new-login-token')
         setUnauthorizedHandler(null)
+    })
+})
+
+
+describe('Authenticated Transfer, Admin Refresh & Server Logout', () => {
+    it('calls /api/auth/logout with credentials include and clears tokens', async () => {
+        resetAuthClientState()
+        setTokens('active-token')
+
+        const fetchMock = vi.fn().mockResolvedValue(
+            new Response(JSON.stringify({ status: 'logged_out' }), { status: 200 })
+        )
+        vi.stubGlobal('fetch', fetchMock)
+
+        await logoutUser()
+
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/api/auth/logout',
+            expect.objectContaining({
+                method: 'POST',
+                credentials: 'include',
+                headers: expect.objectContaining({
+                    Authorization: 'Bearer active-token',
+                }),
+            })
+        )
+    })
+
+    it('refreshes expired tokens on admin endpoints via fetchWithAuth', async () => {
+        resetAuthClientState()
+        setTokens('expired-token')
+
+        let calls = 0
+        const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+            const url = String(input)
+            if (url.endsWith('/auth/refresh')) {
+                return new Response(JSON.stringify({ access_token: 'refreshed-admin-token' }), {
+                    status: 200,
+                    headers: { 'Content-Type': 'application/json' },
+                })
+            }
+            calls += 1
+            if (calls === 1) {
+                return new Response(JSON.stringify({ detail: 'Expired' }), { status: 401 })
+            }
+            return new Response(JSON.stringify([]), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+            })
+        })
+        vi.stubGlobal('fetch', fetchMock)
+
+        const users = await listAdminUsers()
+        expect(users).toEqual([])
+        expect(calls).toBe(2)
     })
 })

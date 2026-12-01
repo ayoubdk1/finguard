@@ -233,7 +233,7 @@ export async function createTransfer(
   }
 
   // Send the transfer to FastAPI
-  const response = await fetch('/api/transfers', {
+  const response = await fetchWithAuth(`${API_BASE_URL}/transfers`, {
     method: 'POST',
 
     headers: {
@@ -292,7 +292,7 @@ export async function assessRisk(
   payload: RiskAssessmentRequest
 ): Promise<RiskAssessmentResponse> {
 
-  const response = await fetch('/api/risk/assess', {
+  const response = await fetchWithAuth(`${API_BASE_URL}/risk/assess`, {
     method: 'POST',
 
     headers: {
@@ -466,19 +466,20 @@ export async function getCurrentUser(): Promise<UserProfile> {
 }
 
 export async function logoutUser(): Promise<void> {
-  const refreshToken = getRefreshToken()
-  if (refreshToken) {
-    try {
-      await fetch(`${API_BASE_URL}/auth/logout`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: refreshToken }),
-      })
-    } catch {
-      // ignore
-    }
+  try {
+    await fetch(`${API_BASE_URL}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: '{}',
+    })
+  } catch {
+    // ignore
   }
-  clearTokens()
+  resetAuthClientState()
 }
 
 
@@ -600,7 +601,7 @@ async function handleAdminResponse<T>(response: Response, fallbackMsg: string): 
 }
 
 export async function listAdminUsers(): Promise<AdminUser[]> {
-  const res = await fetch(`${API_BASE_URL}/admin/users`, { headers: authHeaders() })
+  const res = await fetchWithAuth(`${API_BASE_URL}/admin/users`, { headers: authHeaders() })
   return handleAdminResponse<AdminUser[]>(res, 'Failed to load users')
 }
 
@@ -611,7 +612,7 @@ export async function createAdminUser(payload: {
   role: UserRole
   status: UserStatus
 }): Promise<AdminUser> {
-  const res = await fetch(`${API_BASE_URL}/admin/users`, {
+  const res = await fetchWithAuth(`${API_BASE_URL}/admin/users`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify(payload),
@@ -623,7 +624,7 @@ export async function updateAdminUser(
   userId: string,
   payload: { full_name?: string; role?: UserRole; status?: UserStatus }
 ): Promise<AdminUser> {
-  const res = await fetch(`${API_BASE_URL}/admin/users/${userId}`, {
+  const res = await fetchWithAuth(`${API_BASE_URL}/admin/users/${userId}`, {
     method: 'PATCH',
     headers: authHeaders(),
     body: JSON.stringify(payload),
@@ -632,7 +633,7 @@ export async function updateAdminUser(
 }
 
 export async function resetAdminUserPassword(userId: string, newPassword: string): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/reset-password`, {
+  const res = await fetchWithAuth(`${API_BASE_URL}/admin/users/${userId}/reset-password`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({ new_password: newPassword }),
@@ -641,17 +642,17 @@ export async function resetAdminUserPassword(userId: string, newPassword: string
 }
 
 export async function getAdminUserLoginHistory(userId: string): Promise<LoginHistoryEntry[]> {
-  const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/login-history`, { headers: authHeaders() })
+  const res = await fetchWithAuth(`${API_BASE_URL}/admin/users/${userId}/login-history`, { headers: authHeaders() })
   return handleAdminResponse<LoginHistoryEntry[]>(res, 'Failed to load login history')
 }
 
 export async function getAdminUserSessions(userId: string): Promise<ActiveSessionList> {
-  const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/sessions`, { headers: authHeaders() })
+  const res = await fetchWithAuth(`${API_BASE_URL}/admin/users/${userId}/sessions`, { headers: authHeaders() })
   return handleAdminResponse<ActiveSessionList>(res, 'Failed to load active sessions')
 }
 
 export async function revokeAdminUserSession(userId: string, sessionId: string): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/admin/users/${userId}/sessions/${sessionId}`, {
+  const res = await fetchWithAuth(`${API_BASE_URL}/admin/users/${userId}/sessions/${sessionId}`, {
     method: 'DELETE',
     headers: authHeaders(),
   })
