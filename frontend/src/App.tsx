@@ -910,14 +910,18 @@ function hasAuthEndpoint(): boolean {
           <p className="section-label">WORKSPACE</p>
 
           <nav aria-label="Main navigation">
-            {menuItems.filter((item) => !((item.label === 'Fraud Detection' || item.label === 'Event Monitoring') && currentUser?.role === 'CUSTOMER')).map((item) => {
+            {menuItems.filter((item) => {
+              if (currentUser?.role === 'CUSTOMER' && (item.label === 'Fraud Detection' || item.label === 'Event Monitoring')) return false
+              if (item.label === 'Users' && currentUser && currentUser.role !== 'ADMIN') return false
+              return true
+            }).map((item) => {
               const available =
                 item.label === 'Dashboard' ||
                 item.label === 'Accounts' ||
                 item.label === 'Transfers' ||
                 item.label === 'Transactions' ||
                 (item.label === 'Users' && currentUser?.role === 'ADMIN') ||
-                item.label === 'Security' || (item.label === 'Fraud Detection' && currentUser?.role !== 'CUSTOMER') || (item.label === 'Event Monitoring' && currentUser?.role !== 'CUSTOMER') || (item.label === 'Fraud Detection' && currentUser?.role !== 'CUSTOMER') || (item.label === 'Event Monitoring' && currentUser?.role !== 'CUSTOMER')
+                item.label === 'Security' || ((item.label === 'Fraud Detection' || item.label === 'Event Monitoring') && currentUser?.role !== 'CUSTOMER')
 
               return (
                 <button
@@ -1089,7 +1093,7 @@ function hasAuthEndpoint(): boolean {
             </p>
           </div>
 
-          {activePage !== 'Security' && (
+          {activePage !== 'Security' && activePage !== 'Users' && (
           <div className="page-actions">
             <button
               type="button"
@@ -1882,7 +1886,7 @@ function hasAuthEndpoint(): boolean {
         {/* FOOTER */}
 
         <footer className="footer">
-          © 2026 FinGuard — Simulated FinTech Platform
+          © 2026 FinGuard — Core Banking & Fraud Prevention Platform
         </footer>
       </main>
 
@@ -1907,7 +1911,7 @@ function hasAuthEndpoint(): boolean {
                 <h2 id="transfer-title">
                   {isTransferReview ? 'Review Transfer' : 'New Transfer'}
                 </h2>
-                <p>Secure simulated financial transaction</p>
+                <p>Protected by real-time fraud and compliance controls</p>
               </div>
 
               <button

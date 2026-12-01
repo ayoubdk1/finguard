@@ -2222,3 +2222,33 @@ tbody tr:hover {
   font-size: 0.82rem;
   color: #94a3b8;
 }
+
+
+/* Accounts Page ? Open Account & Statement Export */
+.open-account-form {
+  display: grid;
+  grid-template-columns: 1fr 140px auto;
+  gap: 0.75rem;
+  align-items: end;
+  margin-bottom: 1.5rem;
+  padding: 1rem 1.25rem;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.open-account-form select {
+  width: 100%;
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+  font-size: 0.925rem;
+}
+
+.account-card-actions {
+  margin-top: 0.85rem;
+  display: flex;
+  justify-content: flex-end;
+}
