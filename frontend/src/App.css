@@ -2068,7 +2068,8 @@ tbody tr:hover {
   color: #e2e8f0;
 }
 
-.security-field input {
+.security-field input,
+.security-field select {
   width: 100%;
   box-sizing: border-box;
   padding: 0.65rem 0.85rem;

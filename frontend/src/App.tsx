@@ -8,6 +8,7 @@ import { Icons } from './components/Icons'
 import { HeldTransferBanner } from './components/HeldTransferBanner'
 import { formatMinorAmount } from './utils/currency'
 import { AccountsPage } from './pages/AccountsPage'
+import { TransfersPage } from './pages/TransfersPage'
 import { EventMonitoringPage } from './pages/EventMonitoringPage'
 import {
   getCurrentUser,
@@ -173,6 +174,7 @@ function hasAuthEndpoint(): boolean {
   const [activePage, setActivePage] = useState<
     | 'Dashboard'
     | 'Accounts'
+    | 'Transfers'
     | 'Transactions'
     | 'Fraud Detection'
     | 'Event Monitoring'
@@ -940,6 +942,7 @@ function hasAuthEndpoint(): boolean {
                     if (
                       item.label === 'Dashboard' ||
                       item.label === 'Accounts' ||
+                      item.label === 'Transfers' ||
                       item.label === 'Transactions' ||
                       item.label === 'Fraud Detection' ||
                       item.label === 'Event Monitoring' ||
@@ -1425,6 +1428,10 @@ function hasAuthEndpoint(): boolean {
         {/* ============================================ */}
         {/* ACCOUNTS PAGE */}
         {/* ============================================ */}
+
+        {activePage === 'Transfers' && (
+          <TransfersPage accounts={accounts} onOpenNewTransfer={openTransferModal} />
+        )}
 
         {activePage === 'Accounts' && (
           <AccountsPage accounts={accounts} balances={balances} balanceError={balanceError} />

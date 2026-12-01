@@ -735,3 +735,119 @@ export async function changePassword(currentPassword: string, newPassword: strin
   const res = await fetchWithAuth(`${API_BASE_URL}/auth/change-password`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }) })
   return handleAdminResponse<{ status: string }>(res, 'Failed to change password')
 }
+
+// ============================================
+// BENEFICIARIES, SCHEDULED TRANSFERS & ALERTS
+// ============================================
+
+export interface BeneficiaryItem {
+  id: string
+  account_number: string
+  name: string
+  verified?: boolean
+  created_at?: string
+}
+
+export interface ScheduledTransferItem {
+  id: string
+  source_account_id: string
+  destination_account_id: string
+  amount_cents: number
+  description: string
+  schedule_date: string
+  status: string
+}
+
+export interface FraudAlertItem {
+  id: string
+  transaction_id: string
+  risk_score: number
+  status: string
+  reason_codes?: string[]
+  created_at?: string
+}
+
+export async function listBeneficiaries(): Promise<BeneficiaryItem[]> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/beneficiaries`)
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to load beneficiaries (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<BeneficiaryItem[]>
+}
+
+export async function createBeneficiary(payload: {
+  account_number: string
+  name: string
+}): Promise<BeneficiaryItem> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/beneficiaries`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to add beneficiary (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<BeneficiaryItem>
+}
+
+export async function createScheduledTransfer(payload: {
+  source_account_id: string
+  destination_account_id: string
+  amount_cents: number
+  description: string
+  schedule_date: string
+}): Promise<ScheduledTransferItem> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/transfers/scheduled`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to schedule transfer (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<ScheduledTransferItem>
+}
+
+export async function cancelScheduledTransfer(scheduledId: string): Promise<{ id: string; status: string }> {
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/transfers/scheduled/${encodeURIComponent(scheduledId)}/cancel`,
+    { method: 'POST' },
+  )
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to cancel scheduled transfer (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<{ id: string; status: string }>
+}
+
+export async function listFraudAlerts(): Promise<FraudAlertItem[]> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/fraud/alerts`)
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to load fraud alerts (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<FraudAlertItem[]>
+}
+
+export async function resolveFraudAlert(
+  alertId: string,
+  decision: 'APPROVE' | 'REJECT',
+  notes = '',
+): Promise<FraudAlertItem> {
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/fraud/alerts/${encodeURIComponent(alertId)}/resolve`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision, notes }),
+    },
+  )
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to resolve alert (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<FraudAlertItem>
+}
