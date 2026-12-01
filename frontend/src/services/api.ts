@@ -3,6 +3,19 @@
 const API_BASE_URL = '/api'
 
 let inMemoryAccessToken: string | null = null
+let refreshPromise: Promise<string | null> | null = null
+let refreshBlocked = false
+let unauthorizedHandler: (() => void) | null = null
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler
+}
+
+export function resetAuthClientState(): void {
+  inMemoryAccessToken = null
+  refreshPromise = null
+  refreshBlocked = false
+}
 
 export function getAccessToken(): string | null {
   return inMemoryAccessToken
@@ -15,6 +28,7 @@ export function getRefreshToken(): string | null {
 export function setTokens(accessToken: string, _refreshToken?: string): void {
   void _refreshToken
   inMemoryAccessToken = accessToken
+  refreshBlocked = false
 }
 
 export function clearTokens(): void {
@@ -27,26 +41,44 @@ function getAuthHeaders(): Record<string, string> {
 }
 
 async function refreshAccessToken(): Promise<string | null> {
-  try {
-    const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
-    })
-
-    if (!response.ok) {
-      clearTokens()
-      return null
-    }
-
-    const data = await response.json()
-    setTokens(data.access_token, data.refresh_token)
-    return data.access_token
-  } catch {
-    clearTokens()
+  if (refreshBlocked) {
     return null
   }
+  if (refreshPromise) {
+    return refreshPromise
+  }
+
+  refreshPromise = (async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+
+      if (!response.ok) {
+        clearTokens()
+        refreshBlocked = true
+        unauthorizedHandler?.()
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('finguard:unauthorized'))
+        return null
+      }
+
+      const data = await response.json()
+      setTokens(data.access_token, data.refresh_token)
+      return data.access_token as string
+    } catch {
+      clearTokens()
+      refreshBlocked = true
+      unauthorizedHandler?.()
+      return null
+    } finally {
+      refreshPromise = null
+    }
+  })()
+
+  return refreshPromise
 }
 
 async function fetchWithAuth(
@@ -60,7 +92,12 @@ async function fetchWithAuth(
 
   let response = await fetch(url, { ...options, credentials: 'include', headers })
 
-  if (response.status === 401 && !url.includes('/auth/refresh')) {
+  if (
+    response.status === 401 &&
+    !url.includes('/auth/refresh') &&
+    !url.includes('/auth/login') &&
+    !url.includes('/auth/register')
+  ) {
     const newToken = await refreshAccessToken()
     if (newToken) {
       const retryHeaders = {
@@ -636,7 +673,7 @@ export interface MfaSetupData {
 }
 
 export async function setupMfa(currentPassword: string): Promise<MfaSetupData> {
-  const res = await fetch(`${API_BASE_URL}/auth/mfa/setup`, {
+  const res = await fetchWithAuth(`${API_BASE_URL}/auth/mfa/setup`, {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({ current_password: currentPassword }),
@@ -645,31 +682,31 @@ export async function setupMfa(currentPassword: string): Promise<MfaSetupData> {
 }
 
 export async function enableMfa(code: string): Promise<{ status: string; backup_codes: string[] }> {
-  const res = await fetch(`${API_BASE_URL}/auth/mfa/enable`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ code }) })
+  const res = await fetchWithAuth(`${API_BASE_URL}/auth/mfa/enable`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ code }) })
   return handleAdminResponse<{ status: string; backup_codes: string[] }>(res, 'Failed to enable MFA')
 }
 
 export async function disableMfa(password: string, code: string): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE_URL}/auth/mfa/disable`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ password, code }) })
+  const res = await fetchWithAuth(`${API_BASE_URL}/auth/mfa/disable`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ password, code }) })
   return handleAdminResponse<{ status: string }>(res, 'Failed to disable MFA')
 }
 
 export async function regenerateBackupCodes(): Promise<{ backup_codes: string[] }> {
-  const res = await fetch(`${API_BASE_URL}/auth/mfa/backup-codes/regenerate`, { method: 'POST', headers: authHeaders() })
+  const res = await fetchWithAuth(`${API_BASE_URL}/auth/mfa/backup-codes/regenerate`, { method: 'POST', headers: authHeaders() })
   return handleAdminResponse<{ backup_codes: string[] }>(res, 'Failed to regenerate backup codes')
 }
 
 export async function getMySessions(): Promise<ActiveSessionList> {
-  const res = await fetch(`${API_BASE_URL}/auth/sessions`, { headers: authHeaders() })
+  const res = await fetchWithAuth(`${API_BASE_URL}/auth/sessions`, { headers: authHeaders() })
   return handleAdminResponse<ActiveSessionList>(res, 'Failed to load sessions')
 }
 
 export async function revokeMySession(sessionId: string): Promise<void> {
-  const res = await fetch(`${API_BASE_URL}/auth/sessions/${sessionId}`, { method: 'DELETE', headers: authHeaders() })
+  const res = await fetchWithAuth(`${API_BASE_URL}/auth/sessions/${sessionId}`, { method: 'DELETE', headers: authHeaders() })
   if (!res.ok) throw new Error('Failed to revoke session')
 }
 
 export async function changePassword(currentPassword: string, newPassword: string): Promise<{ status: string }> {
-  const res = await fetch(`${API_BASE_URL}/auth/change-password`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }) })
+  const res = await fetchWithAuth(`${API_BASE_URL}/auth/change-password`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }) })
   return handleAdminResponse<{ status: string }>(res, 'Failed to change password')
 }
