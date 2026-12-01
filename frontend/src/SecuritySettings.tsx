@@ -1,3 +1,4 @@
+import { formatSessionDevice } from './utils/sessionDevice'
 import { type FormEvent, useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import {
@@ -118,92 +119,183 @@ export default function SecuritySettings({ currentUser, onUserUpdated }: Securit
   }
 
   return (
-    <div className="dashboard-grid" style={{ display: 'grid', gap: '1.5rem' }}>
-      <section className="panel-card" aria-labelledby="mfa-heading">
+    <div className="security-grid">
+      <section className="panel" aria-labelledby="mfa-heading">
         <div className="panel-header">
-          <h2 id="mfa-heading">Two-Factor Authentication (MFA)</h2>
-          <span className="status-badge">{currentUser?.mfa_enabled ? 'Enabled' : 'Disabled'}</span>
+          <div>
+            <h2 id="mfa-heading">Two-Factor Authentication (MFA)</h2>
+            <p className="security-subtitle">
+              Protect your account with a TOTP authenticator app and one-time backup codes.
+            </p>
+          </div>
+          <span className="panel-tag">{currentUser?.mfa_enabled ? 'Enabled' : 'Disabled'}</span>
         </div>
-        {mfaErr && <p className="error-banner" role="alert">{mfaErr}</p>}
-        {mfaMsg && <p className="success-banner" aria-live="polite">{mfaMsg}</p>}
+
+        {mfaErr && <p className="security-alert-error" role="alert">{mfaErr}</p>}
+        {mfaMsg && <p className="security-alert-success" aria-live="polite">{mfaMsg}</p>}
+
         {!currentUser?.mfa_enabled ? (
           <div>
             {!qrDataUrl ? (
-              <form onSubmit={handleStartMfa} className="form-grid">
-                <div className="field">
+              <form onSubmit={handleStartMfa} className="security-form">
+                <div className="security-field">
                   <label htmlFor="mfa-setup-pwd">Current password</label>
-                  <input id="mfa-setup-pwd" type="password" value={setupPwd} onChange={(e) => setSetupPwd(e.target.value)} required />
+                  <input
+                    id="mfa-setup-pwd"
+                    type="password"
+                    value={setupPwd}
+                    onChange={(e) => setSetupPwd(e.target.value)}
+                    placeholder="Confirm password to reveal QR code"
+                    required
+                  />
                 </div>
-                <button type="submit" className="primary-btn">Set up MFA</button>
+                <div className="security-actions-row">
+                  <button type="submit" className="primary-button">Set up MFA</button>
+                </div>
               </form>
             ) : (
-              <form onSubmit={handleEnableMfa} className="form-grid">
+              <form onSubmit={handleEnableMfa} className="security-form">
                 <img src={qrDataUrl} alt="MFA QR Code" width={180} height={180} />
-                <p>Manual secret: <code>{mfaSecret}</code></p>
-                <div className="field">
+                <p className="security-subtitle">Manual secret: <code>{mfaSecret}</code></p>
+                <div className="security-field">
                   <label htmlFor="mfa-enable-code">Verification code (6 digits)</label>
-                  <input id="mfa-enable-code" value={totpCode} onChange={(e) => setTotpCode(e.target.value)} maxLength={6} required />
+                  <input
+                    id="mfa-enable-code"
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value)}
+                    maxLength={6}
+                    placeholder="123456"
+                    required
+                  />
                 </div>
-                <button type="submit" className="primary-btn">Verify and Enable MFA</button>
+                <div className="security-actions-row">
+                  <button type="submit" className="primary-button">Verify and Enable MFA</button>
+                </div>
               </form>
             )}
           </div>
         ) : (
-          <div style={{ display: 'grid', gap: '1rem' }}>
-            <button type="button" className="secondary-btn" onClick={handleRegenCodes}>Regenerate Backup Codes</button>
-            <form onSubmit={handleDisableMfa} className="form-grid">
-              <div className="field">
+          <div className="security-form">
+            <div className="security-actions-row">
+              <button type="button" className="secondary-button" onClick={handleRegenCodes}>
+                Regenerate Backup Codes
+              </button>
+            </div>
+            <form onSubmit={handleDisableMfa} className="security-form">
+              <div className="security-field">
                 <label htmlFor="mfa-disable-pwd">Current password</label>
-                <input id="mfa-disable-pwd" type="password" value={disablePwd} onChange={(e) => setDisablePwd(e.target.value)} required />
+                <input
+                  id="mfa-disable-pwd"
+                  type="password"
+                  value={disablePwd}
+                  onChange={(e) => setDisablePwd(e.target.value)}
+                  required
+                />
               </div>
-              <div className="field">
+              <div className="security-field">
                 <label htmlFor="mfa-disable-code">Authenticator code</label>
-                <input id="mfa-disable-code" value={disableCode} onChange={(e) => setDisableCode(e.target.value)} maxLength={6} required />
+                <input
+                  id="mfa-disable-code"
+                  value={disableCode}
+                  onChange={(e) => setDisableCode(e.target.value)}
+                  maxLength={6}
+                  required
+                />
               </div>
-              <button type="submit" className="danger-btn">Disable MFA</button>
+              <div className="security-actions-row">
+                <button type="submit" className="danger-button">Disable MFA</button>
+              </div>
             </form>
           </div>
         )}
+
         {backupCodes.length > 0 && (
-          <div style={{ marginTop: '1rem' }}>
+          <div className="security-backup-codes">
             <h3>Backup Codes (save securely)</h3>
-            <ul>{backupCodes.map((c) => <li key={c}><code>{c}</code></li>)}</ul>
+            <ul className="security-backup-grid">
+              {backupCodes.map((c) => <li key={c}><code>{c}</code></li>)}
+            </ul>
           </div>
         )}
       </section>
 
-      <section className="panel-card" aria-labelledby="pwd-heading">
-        <h2 id="pwd-heading">Change Password</h2>
-        {pwdErr && <p className="error-banner" role="alert">{pwdErr}</p>}
-        {pwdMsg && <p className="success-banner" aria-live="polite">{pwdMsg}</p>}
-        <form onSubmit={handleChangePwd} className="form-grid">
-          <div className="field">
+      <section className="panel" aria-labelledby="pwd-heading">
+        <div className="panel-header">
+          <div>
+            <h2 id="pwd-heading">Change Password</h2>
+            <p className="security-subtitle">
+              Updating your password automatically revokes other active sessions.
+            </p>
+          </div>
+        </div>
+
+        {pwdErr && <p className="security-alert-error" role="alert">{pwdErr}</p>}
+        {pwdMsg && <p className="security-alert-success" aria-live="polite">{pwdMsg}</p>}
+
+        <form onSubmit={handleChangePwd} className="security-form">
+          <div className="security-field">
             <label htmlFor="cur-pwd">Current password</label>
-            <input id="cur-pwd" type="password" value={curPwd} onChange={(e) => setCurPwd(e.target.value)} required />
+            <input
+              id="cur-pwd"
+              type="password"
+              value={curPwd}
+              onChange={(e) => setCurPwd(e.target.value)}
+              required
+            />
           </div>
-          <div className="field">
+          <div className="security-field">
             <label htmlFor="new-pwd">New password</label>
-            <input id="new-pwd" type="password" value={newPwd} onChange={(e) => setNewPwd(e.target.value)} required />
+            <input
+              id="new-pwd"
+              type="password"
+              value={newPwd}
+              onChange={(e) => setNewPwd(e.target.value)}
+              required
+            />
           </div>
-          <div className="field">
+          <div className="security-field">
             <label htmlFor="confirm-pwd">Confirm new password</label>
-            <input id="confirm-pwd" type="password" value={confirmPwd} onChange={(e) => setConfirmPwd(e.target.value)} required />
+            <input
+              id="confirm-pwd"
+              type="password"
+              value={confirmPwd}
+              onChange={(e) => setConfirmPwd(e.target.value)}
+              required
+            />
           </div>
-          <button type="submit" className="primary-btn">Update Password</button>
+          <div className="security-actions-row">
+            <button type="submit" className="primary-button">Update Password</button>
+          </div>
         </form>
       </section>
 
-      <section className="panel-card" aria-labelledby="sess-heading">
+      <section className="panel security-card-wide" aria-labelledby="sess-heading">
         <div className="panel-header">
-          <h2 id="sess-heading">Active Sessions ({sessions.length})</h2>
-          <button type="button" className="secondary-btn" onClick={loadSessions}>Refresh</button>
+          <div>
+            <h2 id="sess-heading">Active Sessions ({sessions.length})</h2>
+            <p className="security-subtitle">
+              Review signed-in browsers and revoke any session you do not recognize.
+            </p>
+          </div>
+          <button type="button" className="secondary-button" onClick={loadSessions}>Refresh</button>
         </div>
-        {sessErr && <p className="error-banner" role="alert">{sessErr}</p>}
-        <ul>
+
+        {sessErr && <p className="security-alert-error" role="alert">{sessErr}</p>}
+
+        <ul className="security-session-list">
           {sessions.map((s) => (
-            <li key={s.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0' }}>
-              <span>{s.user_agent || 'Unknown device'} - {s.ip_address || 'Unknown IP'} (expires {new Date(s.expires_at).toLocaleString()})</span>
-              <button type="button" className="danger-btn" onClick={() => handleRevoke(s.id)}>Revoke</button>
+            <li key={s.id} className="security-session-item">
+              <div className="security-session-meta">
+                <span className="security-session-device" title={s.user_agent || 'Unknown device'}>
+                  {formatSessionDevice(s.user_agent)}
+                </span>
+                <span className="security-session-sub">
+                  IP: {s.ip_address || 'Unknown IP'} &bull; Expires {new Date(s.expires_at).toLocaleString()}
+                </span>
+              </div>
+              <button type="button" className="danger-button" onClick={() => handleRevoke(s.id)}>
+                Revoke
+              </button>
             </li>
           ))}
         </ul>
