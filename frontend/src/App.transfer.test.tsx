@@ -268,5 +268,33 @@ describe('FinGuard Transfer Form', () => {
     )
   })
 
-})
 
+
+  it('shows formatted TND equivalent preview for minor units', async () => {
+    const user = await openTransferForm()
+    await user.type(screen.getByLabelText(/Amount \(cents\)/i), '12500')
+    expect(screen.getByText(/Equivalent:/i)).toHaveTextContent(/12\.500/)
+  })
+
+  it('renders HeldTransferBanner when transfer is HELD', async () => {
+    vi.mocked(createTransfer).mockResolvedValue({
+      transaction_id: 'hold-tx-99',
+      status: 'HELD',
+      source_account_id: ALICE_ID,
+      destination_account_id: BOB_ID,
+      amount_cents: 100,
+      currency: 'TND',
+      source_balance_cents: 2900,
+      destination_balance_cents: 2100,
+    })
+
+    const user = await openTransferForm()
+    await user.type(screen.getByLabelText(/Amount \(cents\)/i), '100')
+    await user.click(screen.getByRole('button', { name: /Review Transfer/i }))
+    await user.click(screen.getByRole('button', { name: /Confirm Transfer/i }))
+
+    expect(await screen.findByText(/Transfer held for review/i)).toBeInTheDocument()
+    expect(screen.getAllByText(/hold-tx-99/i).length).toBeGreaterThanOrEqual(1)
+  })
+
+})

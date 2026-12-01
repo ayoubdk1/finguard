@@ -5,6 +5,8 @@ import { LoginForm } from './LoginForm'
 import { UserManagement } from './UserManagement'
 import SecuritySettings from './SecuritySettings'
 import { Icons } from './components/Icons'
+import { HeldTransferBanner } from './components/HeldTransferBanner'
+import { formatMinorAmount } from './utils/currency'
 import { AccountsPage } from './pages/AccountsPage'
 import { EventMonitoringPage } from './pages/EventMonitoringPage'
 import {
@@ -1948,11 +1950,24 @@ function hasAuthEndpoint(): boolean {
                   </svg>
                 </div>
 
-                <h3>Transfer Successful!</h3>
-
-                <p>
-                  Your simulated transfer has been posted successfully.
-                </p>
+                {transferResult.status === 'HELD' ? (
+                  <HeldTransferBanner
+                    hold={{
+                      status: 'HELD',
+                      hold_id: transferResult.transaction_id,
+                      amount_cents: transferResult.amount_cents,
+                      currency: transferResult.currency,
+                      reason: 'Pending compliance or fraud review before settlement.',
+                    }}
+                  />
+                ) : (
+                  <>
+                    <h3>Transfer Successful!</h3>
+                    <p>
+                      Your transfer has been posted.
+                    </p>
+                  </>
+                )}
 
                 <div className="review-row">
                   <span>Transaction ID</span>
@@ -1996,13 +2011,24 @@ function hasAuthEndpoint(): boolean {
                 <select
                   id="transfer-from"
                   value={transferFrom}
-                  onChange={(event) =>
-                    setTransferFrom(event.target.value)
-                  }
+                  onChange={(event) => {
+                    const nextFrom = event.target.value
+                    setTransferFrom(nextFrom)
+                    if (transferTo === nextFrom && accounts.length > 1) {
+                      const other = accounts.find((a) => a.id !== nextFrom)
+                      if (other) setTransferTo(other.id)
+                    }
+                  }}
                 >
-                  <option value={ALICE_ACCOUNT_ID}>Alice — TND</option>
-
-                  <option value={BOB_ACCOUNT_ID}>Bob — TND</option>
+                  {accounts.map((acct) => {
+                    const bal = balances?.find((b) => b.account_id === acct.id)
+                    const balLabel = bal ? ` (${formatMinorAmount(bal.balance_cents, acct.currency)})` : ''
+                    return (
+                      <option key={acct.id} value={acct.id}>
+                        {acct.name} — {acct.currency}{balLabel}
+                      </option>
+                    )
+                  })}
                 </select>
 
                 {/* DESTINATION ACCOUNT */}
@@ -2016,9 +2042,15 @@ function hasAuthEndpoint(): boolean {
                     setTransferTo(event.target.value)
                   }
                 >
-                  <option value={ALICE_ACCOUNT_ID}>Alice — TND</option>
-
-                  <option value={BOB_ACCOUNT_ID}>Bob — TND</option>
+                  {accounts.map((acct) => {
+                    const bal = balances?.find((b) => b.account_id === acct.id)
+                    const balLabel = bal ? ` (${formatMinorAmount(bal.balance_cents, acct.currency)})` : ''
+                    return (
+                      <option key={acct.id} value={acct.id}>
+                        {acct.name} — {acct.currency}{balLabel}
+                      </option>
+                    )
+                  })}
                 </select>
 
                 {/* AMOUNT */}
@@ -2036,6 +2068,15 @@ function hasAuthEndpoint(): boolean {
                   }
                   required
                 />
+                {transferAmount.trim() && Number.isFinite(Number(transferAmount)) && Number(transferAmount) > 0 && (
+                  <p className="transfer-amount-preview">
+                    Equivalent:{' '}
+                    {formatMinorAmount(
+                      Number(transferAmount),
+                      accounts.find((a) => a.id === transferFrom)?.currency ?? 'TND',
+                    )}
+                  </p>
+                )}
 
                 {/* DESCRIPTION */}
 
