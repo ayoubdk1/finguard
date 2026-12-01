@@ -140,6 +140,14 @@ function App() {
     document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
 
+function hasAuthEndpoint(): boolean {
+  try {
+    return typeof getCurrentUser === 'function'
+  } catch {
+    return false
+  }
+}
+
   useEffect(() => {
     async function checkAuth() {
       try {
@@ -264,7 +272,20 @@ function App() {
   const [accounts, setAccounts] = useState(FALLBACK_DEMO_ACCOUNTS)
 
   useEffect(() => {
+    const onUnauthorized = () => {
+      setCurrentUser(null)
+      setAccounts([])
+      setBalances(null)
+    }
+    window.addEventListener('finguard:unauthorized', onUnauthorized)
+    return () => window.removeEventListener('finguard:unauthorized', onUnauthorized)
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
+    if (!currentUser && hasAuthEndpoint()) {
+      return
+    }
     async function fetchAccounts() {
       try {
         const fn = apiClient.getAccounts
@@ -289,6 +310,9 @@ function App() {
   useEffect(() => {
     let cancelled = false
 
+    if ((!currentUser && hasAuthEndpoint()) || accounts.length === 0) {
+      return
+    }
     async function loadBalances() {
       setBalances(null)
       setBalanceError('')
@@ -316,7 +340,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [overviewRefreshKey, accounts])
+  }, [currentUser, overviewRefreshKey, accounts])
 
   // ============================================
   // LOAD REAL TRANSACTION HISTORY
@@ -325,6 +349,9 @@ function App() {
   useEffect(() => {
     let cancelled = false
 
+    if ((!currentUser && hasAuthEndpoint()) || accounts.length === 0) {
+      return
+    }
     async function loadTransactions() {
       setHistoryLoading(true)
       setHistoryError('')
@@ -358,7 +385,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [overviewRefreshKey, accounts])
+  }, [currentUser, overviewRefreshKey, accounts])
 
   // ============================================
   // CALCULATE TOTAL BALANCE
@@ -376,6 +403,9 @@ function App() {
   useEffect(() => {
     let cancelled = false
 
+    if ((!currentUser && hasAuthEndpoint()) || accounts.length === 0) {
+      return
+    }
     async function fetchMovements() {
       setMovementsLoading(true)
 
@@ -406,7 +436,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [movementsRefreshKey, accounts])
+  }, [currentUser, movementsRefreshKey, accounts])
 
   const visibleMovements = allMovements.filter((tx) => {
     if (movementFilter === 'all') return true
@@ -754,7 +784,7 @@ function App() {
   // ============================================
 
   useEffect(() => {
-    if (activePage !== 'Event Monitoring') {
+    if ((!currentUser && hasAuthEndpoint()) || activePage !== 'Event Monitoring') {
       return
     }
 
@@ -799,7 +829,7 @@ function App() {
       cancelled = true
       window.clearInterval(intervalId)
     }
-  }, [activePage, eventRefreshVersion])
+  }, [currentUser, activePage, eventRefreshVersion])
 
   // ============================================
   // REFRESH ALL DASHBOARD DATA

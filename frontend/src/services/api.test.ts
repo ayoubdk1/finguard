@@ -5,7 +5,14 @@ import {
     vi,
 } from 'vitest'
 
-import { createTransfer } from './api'
+import {
+  createTransfer,
+  getAccounts,
+  getCurrentUser,
+  resetAuthClientState,
+  setTokens,
+  setUnauthorizedHandler,
+} from './api'
 
 // ============================================
 // TEST DATA
@@ -154,4 +161,76 @@ describe('FinGuard Transfer API', () => {
         }
     })
 
+})
+
+
+describe('Single-Flight Auth Refresh & Circuit Breaker', () => {
+    it('deduplicates concurrent 401 refreshes into a single /auth/refresh call', async () => {
+        resetAuthClientState()
+        let refreshCalls = 0
+
+        const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+            const url = String(input)
+            if (url.endsWith('/auth/refresh')) {
+                refreshCalls += 1
+                return new Response(JSON.stringify({ access_token: 'fresh-token' }), {
+                    status: 200,
+                    headers: { 'Content-Type': 'application/json' },
+                })
+            }
+            if (refreshCalls === 0) {
+                return new Response(JSON.stringify({ detail: 'Unauthorized' }), {
+                    status: 401,
+                    headers: { 'Content-Type': 'application/json' },
+                })
+            }
+            if (url.endsWith('/auth/me')) {
+                return new Response(JSON.stringify({ id: 'u1', email: 'a@b.com', full_name: 'Alice', role: 'CUSTOMER', created_at: '' }), {
+                    status: 200,
+                    headers: { 'Content-Type': 'application/json' },
+                })
+            }
+            return new Response(JSON.stringify([]), {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' },
+            })
+        })
+
+        vi.stubGlobal('fetch', fetchMock)
+
+        const [me, accounts] = await Promise.all([getCurrentUser(), getAccounts()])
+        expect(me.email).toBe('a@b.com')
+        expect(accounts).toEqual([])
+        expect(refreshCalls).toBe(1)
+    })
+
+    it('trips the circuit breaker and stops refreshing after refresh returns 401', async () => {
+        resetAuthClientState()
+        const onUnauthorized = vi.fn()
+        setUnauthorizedHandler(onUnauthorized)
+
+        let refreshCalls = 0
+        const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+            const url = String(input)
+            if (url.endsWith('/auth/refresh')) {
+                refreshCalls += 1
+            }
+            return new Response(JSON.stringify({ detail: 'Unauthorized' }), {
+                status: 401,
+                headers: { 'Content-Type': 'application/json' },
+            })
+        })
+
+        vi.stubGlobal('fetch', fetchMock)
+
+        await expect(getCurrentUser()).rejects.toThrow('Unauthorized')
+        await expect(getAccounts()).rejects.toThrow('Unauthorized')
+
+        expect(refreshCalls).toBe(1)
+        expect(onUnauthorized).toHaveBeenCalledTimes(1)
+
+        // Resetting tokens on login re-enables refresh
+        setTokens('new-login-token')
+        setUnauthorizedHandler(null)
+    })
 })
