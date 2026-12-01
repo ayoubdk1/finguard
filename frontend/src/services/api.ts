@@ -155,6 +155,35 @@ export async function checkBackendHealth() {
 export async function getAccounts(): Promise<CustomerAccount[]> {
   return apiGet<CustomerAccount[]>('/accounts')
 }
+
+export async function createAccount(payload: {
+  user_id: string
+  name: string
+  currency: 'TND' | 'USD' | 'EUR'
+}): Promise<CustomerAccount> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/accounts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to create account (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<CustomerAccount>
+}
+
+export async function downloadAccountStatementCsv(accountId: string): Promise<string> {
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/accounts/${encodeURIComponent(accountId)}/transactions?${new URLSearchParams({ format: 'csv' }).toString()}`,
+  )
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to export statement (HTTP ${response.status})`))
+  }
+  return response.text()
+}
+
 // Get the balance of a customer account
 export async function getAccountBalance(
   accountId: string
