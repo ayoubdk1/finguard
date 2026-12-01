@@ -1087,6 +1087,7 @@ function hasAuthEndpoint(): boolean {
             </p>
           </div>
 
+          {activePage !== 'Security' && (
           <div className="page-actions">
             <button
               type="button"
@@ -1133,6 +1134,7 @@ function hasAuthEndpoint(): boolean {
               New Transfer
             </button>
           </div>
+          )}
         </section>
 
         {/* ===================================== */}
