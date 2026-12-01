@@ -1,3 +1,4 @@
+import { extractProblemMessage } from '../utils/apiErrors'
 // FinGuard API Service
 
 const API_BASE_URL = '/api'
@@ -249,16 +250,10 @@ export async function createTransfer(
       .json()
       .catch(() => null)
 
-    let message = `Transfer failed (HTTP ${response.status})`
-
-    if (
-      errorData !== null &&
-      typeof errorData === 'object' &&
-      'detail' in errorData &&
-      typeof errorData.detail === 'string'
-    ) {
-      message = errorData.detail
-    }
+    const message = extractProblemMessage(
+      errorData,
+      `Transfer failed (HTTP ${response.status})`,
+    )
 
     throw new Error(message)
   }
