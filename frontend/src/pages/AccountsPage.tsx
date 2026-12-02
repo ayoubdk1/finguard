@@ -158,7 +158,7 @@ export function AccountsPage({
         </div>
       )}
 
-      {balanceError && (
+      {balanceError && accounts.length > 0 && (
         <p className="transfer-error" role="alert">
           Could not retrieve account balances.
         </p>

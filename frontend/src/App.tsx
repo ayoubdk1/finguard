@@ -142,6 +142,24 @@ function App() {
     document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
 
+function safeCreateAccountFn() {
+  try {
+    return typeof apiClient.createAccount === 'function' ? apiClient.createAccount : null
+  } catch {
+    return null
+  }
+}
+
+function safeDownloadCsvFn() {
+  try {
+    return typeof apiClient.downloadAccountStatementCsv === 'function'
+      ? apiClient.downloadAccountStatementCsv
+      : null
+  } catch {
+    return null
+  }
+}
+
 function hasAuthEndpoint(): boolean {
   try {
     return typeof getCurrentUser === 'function'
@@ -1429,7 +1447,37 @@ function hasAuthEndpoint(): boolean {
         {/* ============================================ */}
 
         {activePage === 'Accounts' && (
-          <AccountsPage accounts={accounts} balances={balances} balanceError={balanceError} />
+          <AccountsPage
+            accounts={accounts}
+            balances={balances}
+            balanceError={balanceError}
+            onCreateAccount={
+              currentUser && safeCreateAccountFn()
+                ? async (name, currency) => {
+                    const fn = safeCreateAccountFn()
+                    if (!fn) return
+                    await fn({ user_id: currentUser.id, name, currency })
+                    setOverviewRefreshKey((k) => k + 1)
+                  }
+                : undefined
+            }
+            onExportCsv={
+              safeDownloadCsvFn()
+                ? async (accountId, accountName) => {
+                    const fn = safeDownloadCsvFn()
+                    if (!fn) return
+                    const csv = await fn(accountId)
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+                    const url = URL.createObjectURL(blob)
+                    const link = document.createElement('a')
+                    link.href = url
+                    link.download = `statement-${accountName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`
+                    link.click()
+                    URL.revokeObjectURL(url)
+                  }
+                : undefined
+            }
+          />
         )}
 
         {/* ============================================ */}
