@@ -25,6 +25,7 @@ from app.schemas.user import UserCreate, UserResponse
 from app.security.dependencies import ensure_user_owns_account_id, get_current_user
 from app.security.permissions import Permission, has_permission
 from app.services.audit import get_client_ip, get_request_id, record_audit_event
+from app.services.banking_ops import generate_tunisian_iban
 from app.services.ledger import (
     get_active_holds_total,
     get_balance,
@@ -104,6 +105,7 @@ def create_account(
             name=data.name,
             account_type=AccountType.CUSTOMER,
             currency=data.currency,
+            account_number=generate_tunisian_iban(),
         )
 
         db.add(account)

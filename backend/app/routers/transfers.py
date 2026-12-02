@@ -29,6 +29,7 @@ from app.schemas.transfer import TransferCreate, TransferResponse
 from app.security.dependencies import ensure_user_owns_account_id, get_current_user
 from app.security.permissions import Permission, Role, has_permission
 from app.services.audit import get_client_ip, get_request_id, record_audit_event
+from app.services.banking_ops import validate_iban
 from app.services.fx import ExchangeRateNotFound, StaleExchangeRateError, calculate_fx_conversion, get_latest_rate
 from app.services.ledger import (
     AccountNotFound,
@@ -219,13 +220,24 @@ def create_transfer(
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     ensure_user_owns_account_id(data.source_account_id, current_user, require_write=True)
 
-    if data.source_account_id == data.destination_account_id:
+    destination_account_id = data.destination_account_id
+    if destination_account_id is None:
+        clean_iban = (data.destination_account_number or "").replace(" ", "").upper()
+        if not validate_iban(clean_iban):
+            raise HTTPException(status_code=400, detail="Invalid destination IBAN")
+        with SessionLocal() as db:
+            dst_by_iban = db.scalar(select(Account).where(Account.account_number == clean_iban))
+            if dst_by_iban is None:
+                raise HTTPException(status_code=404, detail="Destination account not found")
+            destination_account_id = dst_by_iban.id
+
+    if data.source_account_id == destination_account_id:
         raise HTTPException(status_code=400, detail="Cannot transfer to the same account")
 
     tx_scope = f"{current_user.id}:POST:/transfers"
     tx_hash = compute_request_hash({
         "source_account_id": str(data.source_account_id),
-        "destination_account_id": str(data.destination_account_id),
+        "destination_account_id": str(destination_account_id),
         "amount_cents": data.amount_cents,
         "description": data.description,
     })
@@ -242,7 +254,7 @@ def create_transfer(
             if replay_tx.request_hash is not None and replay_tx.request_hash != tx_hash:
                 raise HTTPException(status_code=409, detail="Idempotency key used for different transaction")
             src_acct = db.get(Account, data.source_account_id)
-            dst_acct = db.get(Account, data.destination_account_id)
+            dst_acct = db.get(Account, destination_account_id)
             is_fx_replay = bool(src_acct and dst_acct and src_acct.currency != dst_acct.currency)
             rep_conv, rep_fee, rep_rate = None, None, None
             if is_fx_replay and src_acct and dst_acct:
@@ -279,7 +291,7 @@ def create_transfer(
                 "transaction_id": replay_tx.id,
                 "status": replay_tx.status,
                 "source_account_id": data.source_account_id,
-                "destination_account_id": data.destination_account_id,
+                "destination_account_id": destination_account_id,
                 "amount_cents": data.amount_cents,
                 "currency": src_acct.currency if src_acct else "USD",
                 "is_fx": is_fx_replay,
@@ -288,7 +300,7 @@ def create_transfer(
                 "fee_cents": rep_fee,
                 "exchange_rate": rep_rate,
                 "source_balance_cents": get_balance(db, data.source_account_id),
-                "destination_balance_cents": get_balance(db, data.destination_account_id),
+                "destination_balance_cents": get_balance(db, destination_account_id),
             }
 
     # 1.1 Retry loop for Postgres deadlock (40P01) / serialization failure (40001)
@@ -297,12 +309,12 @@ def create_transfer(
         with SessionLocal() as db:
             try:
                 src_peek = db.get(Account, data.source_account_id)
-                dst_peek = db.get(Account, data.destination_account_id)
+                dst_peek = db.get(Account, destination_account_id)
                 if src_peek is None or dst_peek is None:
                     raise HTTPException(status_code=404, detail="Account not found")
 
                 is_fx = src_peek.currency != dst_peek.currency
-                lock_ids = [data.source_account_id, data.destination_account_id]
+                lock_ids = [data.source_account_id, destination_account_id]
                 sys_fx_src_id = None
                 sys_fx_dst_id = None
                 fx_rate = None
@@ -332,7 +344,7 @@ def create_transfer(
                 ).all()
                 acct_map = {a.id: a for a in locked_accounts}
                 source = acct_map[data.source_account_id]
-                destination = acct_map[data.destination_account_id]
+                destination = acct_map[destination_account_id]
 
                 if source.account_type != AccountType.CUSTOMER or destination.account_type != AccountType.CUSTOMER:
                     raise HTTPException(status_code=400, detail="Transfers require customer accounts")
@@ -594,7 +606,7 @@ def create_transfer(
                     src_acc = db.get(Account, data.source_account_id)
                     db.add(TransferAttempt(
                         source_account_id=data.source_account_id,
-                        destination_account_id=data.destination_account_id,
+                        destination_account_id=destination_account_id,
                         amount_cents=data.amount_cents,
                         currency=src_acc.currency if src_acc else "USD",
                         reason="INSUFFICIENT_FUNDS",
