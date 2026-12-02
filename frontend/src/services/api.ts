@@ -125,6 +125,7 @@ export interface CustomerAccount {
   name: string
   account_type: string
   currency: string
+  account_number?: string | null
   created_at: string
 }
 // Reusable HTTP GET function with Auth & Refresh
@@ -222,7 +223,8 @@ export async function getAccountTransactions(
 
 export interface TransferRequest {
   source_account_id: string
-  destination_account_id: string
+  destination_account_id?: string
+  destination_account_number?: string
   amount_cents: number
   description: string
 }
@@ -251,8 +253,15 @@ export async function createTransfer(
   }
 
   if (
-    transfer.source_account_id ===
-    transfer.destination_account_id
+    !transfer.destination_account_id &&
+    !transfer.destination_account_number?.trim()
+  ) {
+    throw new Error('Destination account or IBAN is required')
+  }
+
+  if (
+    transfer.destination_account_id &&
+    transfer.source_account_id === transfer.destination_account_id
   ) {
     throw new Error('Source and destination must be different')
   }

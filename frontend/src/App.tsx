@@ -241,6 +241,8 @@ function hasAuthEndpoint(): boolean {
   const [isTransferReview, setIsTransferReview] = useState(false)
   const [transferFrom, setTransferFrom] = useState(ALICE_ACCOUNT_ID)
   const [transferTo, setTransferTo] = useState(BOB_ACCOUNT_ID)
+  const [transferToMode, setTransferToMode] = useState<'own' | 'iban'>('own')
+  const [transferToIban, setTransferToIban] = useState('')
   const [transferAmount, setTransferAmount] = useState('')
   const [transferDescription, setTransferDescription] = useState('')
   const [transferFormError, setTransferFormError] = useState('')
@@ -294,7 +296,7 @@ function hasAuthEndpoint(): boolean {
         if (typeof fn !== 'function') return
         const list = await fn()
         if (!cancelled && Array.isArray(list)) {
-          const mapped = list.map((a) => ({ id: a.id, name: a.name, currency: a.currency, type: a.account_type }))
+          const mapped = list.map((a) => ({ id: a.id, name: a.name, currency: a.currency, type: a.account_type, account_number: a.account_number ?? null }))
           setAccounts(mapped)
         }
       } catch {
@@ -2037,6 +2039,30 @@ function hasAuthEndpoint(): boolean {
 
                 {/* DESTINATION ACCOUNT */}
 
+                <label htmlFor="transfer-to-mode">Destination Type</label>
+                <select
+                  id="transfer-to-mode"
+                  value={transferToMode}
+                  onChange={(event) => setTransferToMode(event.target.value as 'own' | 'iban')}
+                >
+                  <option value="own">My Account</option>
+                  <option value="iban">Recipient IBAN</option>
+                </select>
+
+                {transferToMode === 'iban' ? (
+                  <>
+                    <label htmlFor="transfer-to-iban">Recipient IBAN</label>
+                    <input
+                      id="transfer-to-iban"
+                      type="text"
+                      placeholder="TN59..."
+                      value={transferToIban}
+                      onChange={(event) => setTransferToIban(event.target.value)}
+                      required
+                    />
+                  </>
+                ) : (
+                  <>
                 <label htmlFor="transfer-to">To Account</label>
 
                 <select
@@ -2056,6 +2082,8 @@ function hasAuthEndpoint(): boolean {
                     )
                   })}
                 </select>
+                  </>
+                )}
 
                 {/* AMOUNT */}
 
@@ -2136,7 +2164,7 @@ function hasAuthEndpoint(): boolean {
 
                 <div className="review-row">
                   <span>To</span>
-                  <strong>{getAccountName(transferTo)}</strong>
+                  <strong>{transferToMode === 'iban' ? transferToIban.toUpperCase() : getAccountName(transferTo)}</strong>
                 </div>
 
                 <div className="review-row">

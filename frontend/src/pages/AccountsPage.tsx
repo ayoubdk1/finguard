@@ -7,6 +7,7 @@ export interface AccountSummary {
   name: string
   currency: string
   type: string
+  account_number?: string | null
 }
 
 interface AccountsPageProps {
@@ -121,7 +122,7 @@ export function AccountsPage({
                 </div>
 
                 <h3>{account.name}</h3>
-                <p className="account-id">{account.id}</p>
+                <p className="account-id">{account.account_number || account.id}</p>
 
                 <div className="account-balance">
                   <span>Available Balance</span>
