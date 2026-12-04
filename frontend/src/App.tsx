@@ -142,6 +142,14 @@ function App() {
     document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
 
+function safeListBeneficiariesFn() {
+  try {
+    return typeof apiClient.listBeneficiaries === 'function' ? apiClient.listBeneficiaries : null
+  } catch {
+    return null
+  }
+}
+
 function safeCreateAccountFn() {
   try {
     return typeof apiClient.createAccount === 'function' ? apiClient.createAccount : null
@@ -261,6 +269,7 @@ function hasAuthEndpoint(): boolean {
   const [transferTo, setTransferTo] = useState(BOB_ACCOUNT_ID)
   const [transferToMode, setTransferToMode] = useState<'own' | 'iban'>('own')
   const [transferToIban, setTransferToIban] = useState('')
+  const [modalBeneficiaries, setModalBeneficiaries] = useState<Array<{ id: string; name: string; account_number: string }>>([])
   const [transferAmount, setTransferAmount] = useState('')
   const [transferDescription, setTransferDescription] = useState('')
   const [transferFormError, setTransferFormError] = useState('')
@@ -521,6 +530,12 @@ function hasAuthEndpoint(): boolean {
 
   useEffect(() => {
     if (!showTransferModal) return
+    const fn = safeListBeneficiariesFn()
+    if (fn && currentUser) {
+      void fn().then((list) => {
+        if (Array.isArray(list)) setModalBeneficiaries(list)
+      }).catch(() => {})
+    }
     lastFocusRef.current = document.activeElement as HTMLElement | null
     transferModalRef.current?.focus()
     const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowTransferModal(false) }
@@ -2099,6 +2114,25 @@ function hasAuthEndpoint(): boolean {
 
                 {transferToMode === 'iban' ? (
                   <>
+                    {modalBeneficiaries.length > 0 && (
+                      <>
+                        <label htmlFor="transfer-to-beneficiary">Saved Beneficiary</label>
+                        <select
+                          id="transfer-to-beneficiary"
+                          defaultValue=""
+                          onChange={(event) => {
+                            if (event.target.value) setTransferToIban(event.target.value)
+                          }}
+                        >
+                          <option value="">Choose a saved beneficiary...</option>
+                          {modalBeneficiaries.map((b) => (
+                            <option key={b.id} value={b.account_number}>
+                              {b.name} ({b.account_number})
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    )}
                     <label htmlFor="transfer-to-iban">Recipient IBAN</label>
                     <input
                       id="transfer-to-iban"
