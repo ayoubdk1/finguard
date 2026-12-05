@@ -142,6 +142,32 @@ function App() {
     document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
 
+function safeListBeneficiariesFn() {
+  try {
+    return typeof apiClient.listBeneficiaries === 'function' ? apiClient.listBeneficiaries : null
+  } catch {
+    return null
+  }
+}
+
+function safeCreateAccountFn() {
+  try {
+    return typeof apiClient.createAccount === 'function' ? apiClient.createAccount : null
+  } catch {
+    return null
+  }
+}
+
+function safeDownloadCsvFn() {
+  try {
+    return typeof apiClient.downloadAccountStatementCsv === 'function'
+      ? apiClient.downloadAccountStatementCsv
+      : null
+  } catch {
+    return null
+  }
+}
+
 function hasAuthEndpoint(): boolean {
   try {
     return typeof getCurrentUser === 'function'
@@ -243,6 +269,7 @@ function hasAuthEndpoint(): boolean {
   const [transferTo, setTransferTo] = useState(BOB_ACCOUNT_ID)
   const [transferToMode, setTransferToMode] = useState<'own' | 'iban'>('own')
   const [transferToIban, setTransferToIban] = useState('')
+  const [modalBeneficiaries, setModalBeneficiaries] = useState<Array<{ id: string; name: string; account_number: string }>>([])
   const [transferAmount, setTransferAmount] = useState('')
   const [transferDescription, setTransferDescription] = useState('')
   const [transferFormError, setTransferFormError] = useState('')
@@ -503,6 +530,12 @@ function hasAuthEndpoint(): boolean {
 
   useEffect(() => {
     if (!showTransferModal) return
+    const fn = safeListBeneficiariesFn()
+    if (fn && currentUser) {
+      void fn().then((list) => {
+        if (Array.isArray(list)) setModalBeneficiaries(list)
+      }).catch(() => {})
+    }
     lastFocusRef.current = document.activeElement as HTMLElement | null
     transferModalRef.current?.focus()
     const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowTransferModal(false) }
@@ -1429,7 +1462,37 @@ function hasAuthEndpoint(): boolean {
         {/* ============================================ */}
 
         {activePage === 'Accounts' && (
-          <AccountsPage accounts={accounts} balances={balances} balanceError={balanceError} />
+          <AccountsPage
+            accounts={accounts}
+            balances={balances}
+            balanceError={balanceError}
+            onCreateAccount={
+              currentUser && safeCreateAccountFn()
+                ? async (name, currency) => {
+                    const fn = safeCreateAccountFn()
+                    if (!fn) return
+                    await fn({ user_id: currentUser.id, name, currency })
+                    setOverviewRefreshKey((k) => k + 1)
+                  }
+                : undefined
+            }
+            onExportCsv={
+              safeDownloadCsvFn()
+                ? async (accountId, accountName) => {
+                    const fn = safeDownloadCsvFn()
+                    if (!fn) return
+                    const csv = await fn(accountId)
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+                    const url = URL.createObjectURL(blob)
+                    const link = document.createElement('a')
+                    link.href = url
+                    link.download = `statement-${accountName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`
+                    link.click()
+                    URL.revokeObjectURL(url)
+                  }
+                : undefined
+            }
+          />
         )}
 
         {/* ============================================ */}
@@ -2051,6 +2114,25 @@ function hasAuthEndpoint(): boolean {
 
                 {transferToMode === 'iban' ? (
                   <>
+                    {modalBeneficiaries.length > 0 && (
+                      <>
+                        <label htmlFor="transfer-to-beneficiary">Saved Beneficiary</label>
+                        <select
+                          id="transfer-to-beneficiary"
+                          defaultValue=""
+                          onChange={(event) => {
+                            if (event.target.value) setTransferToIban(event.target.value)
+                          }}
+                        >
+                          <option value="">Choose a saved beneficiary...</option>
+                          {modalBeneficiaries.map((b) => (
+                            <option key={b.id} value={b.account_number}>
+                              {b.name} ({b.account_number})
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    )}
                     <label htmlFor="transfer-to-iban">Recipient IBAN</label>
                     <input
                       id="transfer-to-iban"

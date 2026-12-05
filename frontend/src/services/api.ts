@@ -744,3 +744,21 @@ export async function changePassword(currentPassword: string, newPassword: strin
   const res = await fetchWithAuth(`${API_BASE_URL}/auth/change-password`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }) })
   return handleAdminResponse<{ status: string }>(res, 'Failed to change password')
 }
+
+
+export interface BeneficiaryItem {
+  id: string
+  account_number: string
+  name: string
+  verified?: boolean
+  created_at?: string
+}
+
+export async function listBeneficiaries(): Promise<BeneficiaryItem[]> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/beneficiaries`)
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to load beneficiaries (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<BeneficiaryItem[]>
+}
