@@ -9,6 +9,7 @@ import { HeldTransferBanner } from './components/HeldTransferBanner'
 import { formatMinorAmount } from './utils/currency'
 import { AccountsPage } from './pages/AccountsPage'
 import { EventMonitoringPage } from './pages/EventMonitoringPage'
+import { OpsConsolePage } from './pages/OpsConsolePage'
 import {
   getCurrentUser,
   logoutUser,
@@ -56,6 +57,7 @@ const menuItems = [
   { label: 'Transactions' },
   { label: 'Fraud Detection' },
   { label: 'Event Monitoring' },
+  { label: 'Operations' },
   { label: 'Users' },
   { label: 'Security' },
 ]
@@ -202,6 +204,7 @@ function hasAuthEndpoint(): boolean {
     | 'Transactions'
     | 'Fraud Detection'
     | 'Event Monitoring'
+    | 'Operations'
     | 'Users' | 'Security'
   >('Dashboard')
 
@@ -946,7 +949,7 @@ function hasAuthEndpoint(): boolean {
 
           <nav aria-label="Main navigation">
             {menuItems.filter((item) => {
-              if (currentUser?.role === 'CUSTOMER' && (item.label === 'Fraud Detection' || item.label === 'Event Monitoring')) return false
+              if (currentUser?.role === 'CUSTOMER' && (item.label === 'Fraud Detection' || item.label === 'Event Monitoring' || item.label === 'Operations')) return false
               if (item.label === 'Users' && currentUser && currentUser.role !== 'ADMIN') return false
               return true
             }).map((item) => {
@@ -956,7 +959,7 @@ function hasAuthEndpoint(): boolean {
                 item.label === 'Transfers' ||
                 item.label === 'Transactions' ||
                 (item.label === 'Users' && currentUser?.role === 'ADMIN') ||
-                item.label === 'Security' || ((item.label === 'Fraud Detection' || item.label === 'Event Monitoring') && currentUser?.role !== 'CUSTOMER')
+                item.label === 'Security' || ((item.label === 'Fraud Detection' || item.label === 'Event Monitoring' || item.label === 'Operations') && currentUser?.role !== 'CUSTOMER')
 
               return (
                 <button
@@ -978,6 +981,7 @@ function hasAuthEndpoint(): boolean {
                       item.label === 'Transactions' ||
                       item.label === 'Fraud Detection' ||
                       item.label === 'Event Monitoring' ||
+                      item.label === 'Operations' ||
                       item.label === 'Users' ||
                       item.label === 'Security'
                     ) {
@@ -1128,7 +1132,7 @@ function hasAuthEndpoint(): boolean {
             </p>
           </div>
 
-          {activePage !== 'Security' && activePage !== 'Users' && (
+          {activePage !== 'Security' && activePage !== 'Users' && activePage !== 'Operations' && (
           <div className="page-actions">
             <button
               type="button"
@@ -1678,6 +1682,10 @@ function hasAuthEndpoint(): boolean {
 
         {activePage === 'Users' && currentUser?.role === 'ADMIN' && (
           <UserManagement />
+        )}
+
+        {activePage === 'Operations' && currentUser?.role !== 'CUSTOMER' && (
+          <OpsConsolePage userRole={currentUser?.role} />
         )}
 
         {activePage === 'Security' && (
