@@ -125,6 +125,7 @@ export interface CustomerAccount {
   name: string
   account_type: string
   currency: string
+  account_number?: string | null
   created_at: string
 }
 // Reusable HTTP GET function with Auth & Refresh
@@ -222,7 +223,8 @@ export async function getAccountTransactions(
 
 export interface TransferRequest {
   source_account_id: string
-  destination_account_id: string
+  destination_account_id?: string
+  destination_account_number?: string
   amount_cents: number
   description: string
 }
@@ -251,8 +253,15 @@ export async function createTransfer(
   }
 
   if (
-    transfer.source_account_id ===
-    transfer.destination_account_id
+    !transfer.destination_account_id &&
+    !transfer.destination_account_number?.trim()
+  ) {
+    throw new Error('Destination account or IBAN is required')
+  }
+
+  if (
+    transfer.destination_account_id &&
+    transfer.source_account_id === transfer.destination_account_id
   ) {
     throw new Error('Source and destination must be different')
   }
@@ -736,34 +745,12 @@ export async function changePassword(currentPassword: string, newPassword: strin
   return handleAdminResponse<{ status: string }>(res, 'Failed to change password')
 }
 
-// ============================================
-// BENEFICIARIES, SCHEDULED TRANSFERS & ALERTS
-// ============================================
 
 export interface BeneficiaryItem {
   id: string
   account_number: string
   name: string
   verified?: boolean
-  created_at?: string
-}
-
-export interface ScheduledTransferItem {
-  id: string
-  source_account_id: string
-  destination_account_id: string
-  amount_cents: number
-  description: string
-  schedule_date: string
-  status: string
-}
-
-export interface FraudAlertItem {
-  id: string
-  transaction_id: string
-  risk_score: number
-  status: string
-  reason_codes?: string[]
   created_at?: string
 }
 
@@ -774,6 +761,115 @@ export async function listBeneficiaries(): Promise<BeneficiaryItem[]> {
     throw new Error(extractProblemMessage(errorData, `Failed to load beneficiaries (HTTP ${response.status})`))
   }
   return response.json() as Promise<BeneficiaryItem[]>
+}
+
+// ============================================
+// OPERATIONS: FRAUD ALERTS & MAKER-CHECKER
+// ============================================
+
+export interface FraudAlertItem {
+  id: string
+  transaction_id: string | null
+  account_id: string
+  risk_score: number
+  reasons: string[]
+  status: string
+  analyst_notes?: string | null
+  created_at: string
+}
+
+export interface ChangeRequestItem {
+  id: string
+  action: string
+  status: string
+  requested_by?: string
+  approved_by?: string | null
+  created_at?: string
+}
+
+export async function listFraudAlerts(): Promise<FraudAlertItem[]> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/fraud/alerts`)
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to load fraud alerts (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<FraudAlertItem[]>
+}
+
+export async function investigateFraudAlert(alertId: string): Promise<FraudAlertItem> {
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/fraud/alerts/${encodeURIComponent(alertId)}/investigate`,
+    { method: 'POST' },
+  )
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to start investigation (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<FraudAlertItem>
+}
+
+export async function resolveFraudAlert(
+  alertId: string,
+  decision: 'APPROVED' | 'BLOCKED',
+  analystNotes = 'Reviewed by analyst',
+): Promise<FraudAlertItem> {
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/fraud/alerts/${encodeURIComponent(alertId)}/resolve`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision, analyst_notes: analystNotes }),
+    },
+  )
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to resolve alert (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<FraudAlertItem>
+}
+
+export async function listChangeRequests(): Promise<ChangeRequestItem[]> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/admin/change-requests`)
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to load change requests (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<ChangeRequestItem[]>
+}
+
+export async function approveChangeRequest(changeRequestId: string): Promise<ChangeRequestItem> {
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/admin/change-requests/${encodeURIComponent(changeRequestId)}/approve`,
+    { method: 'POST' },
+  )
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to approve change request (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<ChangeRequestItem>
+}
+
+export async function rejectChangeRequest(changeRequestId: string): Promise<ChangeRequestItem> {
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/admin/change-requests/${encodeURIComponent(changeRequestId)}/reject`,
+    { method: 'POST' },
+  )
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to reject change request (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<ChangeRequestItem>
+}
+
+
+export interface ScheduledTransferItem {
+  id: string
+  source_account_id: string
+  destination_account_id: string
+  amount_cents: number
+  description: string
+  schedule_date: string
+  status: string
 }
 
 export async function createBeneficiary(payload: {
@@ -821,33 +917,4 @@ export async function cancelScheduledTransfer(scheduledId: string): Promise<{ id
     throw new Error(extractProblemMessage(errorData, `Failed to cancel scheduled transfer (HTTP ${response.status})`))
   }
   return response.json() as Promise<{ id: string; status: string }>
-}
-
-export async function listFraudAlerts(): Promise<FraudAlertItem[]> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/fraud/alerts`)
-  if (!response.ok) {
-    const errorData: unknown = await response.json().catch(() => null)
-    throw new Error(extractProblemMessage(errorData, `Failed to load fraud alerts (HTTP ${response.status})`))
-  }
-  return response.json() as Promise<FraudAlertItem[]>
-}
-
-export async function resolveFraudAlert(
-  alertId: string,
-  decision: 'APPROVE' | 'REJECT',
-  notes = '',
-): Promise<FraudAlertItem> {
-  const response = await fetchWithAuth(
-    `${API_BASE_URL}/fraud/alerts/${encodeURIComponent(alertId)}/resolve`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decision, notes }),
-    },
-  )
-  if (!response.ok) {
-    const errorData: unknown = await response.json().catch(() => null)
-    throw new Error(extractProblemMessage(errorData, `Failed to resolve alert (HTTP ${response.status})`))
-  }
-  return response.json() as Promise<FraudAlertItem>
 }

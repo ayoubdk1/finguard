@@ -10,6 +10,7 @@ import { formatMinorAmount } from './utils/currency'
 import { AccountsPage } from './pages/AccountsPage'
 import { TransfersPage } from './pages/TransfersPage'
 import { EventMonitoringPage } from './pages/EventMonitoringPage'
+import { OpsConsolePage } from './pages/OpsConsolePage'
 import {
   getCurrentUser,
   logoutUser,
@@ -57,6 +58,7 @@ const menuItems = [
   { label: 'Transactions' },
   { label: 'Fraud Detection' },
   { label: 'Event Monitoring' },
+  { label: 'Operations' },
   { label: 'Users' },
   { label: 'Security' },
 ]
@@ -143,6 +145,32 @@ function App() {
     document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
 
+function safeListBeneficiariesFn() {
+  try {
+    return typeof apiClient.listBeneficiaries === 'function' ? apiClient.listBeneficiaries : null
+  } catch {
+    return null
+  }
+}
+
+function safeCreateAccountFn() {
+  try {
+    return typeof apiClient.createAccount === 'function' ? apiClient.createAccount : null
+  } catch {
+    return null
+  }
+}
+
+function safeDownloadCsvFn() {
+  try {
+    return typeof apiClient.downloadAccountStatementCsv === 'function'
+      ? apiClient.downloadAccountStatementCsv
+      : null
+  } catch {
+    return null
+  }
+}
+
 function hasAuthEndpoint(): boolean {
   try {
     return typeof getCurrentUser === 'function'
@@ -178,6 +206,7 @@ function hasAuthEndpoint(): boolean {
     | 'Transactions'
     | 'Fraud Detection'
     | 'Event Monitoring'
+    | 'Operations'
     | 'Users' | 'Security'
   >('Dashboard')
 
@@ -243,6 +272,9 @@ function hasAuthEndpoint(): boolean {
   const [isTransferReview, setIsTransferReview] = useState(false)
   const [transferFrom, setTransferFrom] = useState(ALICE_ACCOUNT_ID)
   const [transferTo, setTransferTo] = useState(BOB_ACCOUNT_ID)
+  const [transferToMode, setTransferToMode] = useState<'own' | 'iban'>('own')
+  const [transferToIban, setTransferToIban] = useState('')
+  const [modalBeneficiaries, setModalBeneficiaries] = useState<Array<{ id: string; name: string; account_number: string }>>([])
   const [transferAmount, setTransferAmount] = useState('')
   const [transferDescription, setTransferDescription] = useState('')
   const [transferFormError, setTransferFormError] = useState('')
@@ -296,7 +328,7 @@ function hasAuthEndpoint(): boolean {
         if (typeof fn !== 'function') return
         const list = await fn()
         if (!cancelled && Array.isArray(list)) {
-          const mapped = list.map((a) => ({ id: a.id, name: a.name, currency: a.currency, type: a.account_type }))
+          const mapped = list.map((a) => ({ id: a.id, name: a.name, currency: a.currency, type: a.account_type, account_number: a.account_number ?? null }))
           setAccounts(mapped)
         }
       } catch {
@@ -503,6 +535,12 @@ function hasAuthEndpoint(): boolean {
 
   useEffect(() => {
     if (!showTransferModal) return
+    const fn = safeListBeneficiariesFn()
+    if (fn && currentUser) {
+      void fn().then((list) => {
+        if (Array.isArray(list)) setModalBeneficiaries(list)
+      }).catch(() => {})
+    }
     lastFocusRef.current = document.activeElement as HTMLElement | null
     transferModalRef.current?.focus()
     const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowTransferModal(false) }
@@ -913,7 +951,7 @@ function hasAuthEndpoint(): boolean {
 
           <nav aria-label="Main navigation">
             {menuItems.filter((item) => {
-              if (currentUser?.role === 'CUSTOMER' && (item.label === 'Fraud Detection' || item.label === 'Event Monitoring')) return false
+              if (currentUser?.role === 'CUSTOMER' && (item.label === 'Fraud Detection' || item.label === 'Event Monitoring' || item.label === 'Operations')) return false
               if (item.label === 'Users' && currentUser && currentUser.role !== 'ADMIN') return false
               return true
             }).map((item) => {
@@ -923,7 +961,7 @@ function hasAuthEndpoint(): boolean {
                 item.label === 'Transfers' ||
                 item.label === 'Transactions' ||
                 (item.label === 'Users' && currentUser?.role === 'ADMIN') ||
-                item.label === 'Security' || ((item.label === 'Fraud Detection' || item.label === 'Event Monitoring') && currentUser?.role !== 'CUSTOMER')
+                item.label === 'Security' || ((item.label === 'Fraud Detection' || item.label === 'Event Monitoring' || item.label === 'Operations') && currentUser?.role !== 'CUSTOMER')
 
               return (
                 <button
@@ -946,6 +984,7 @@ function hasAuthEndpoint(): boolean {
                       item.label === 'Transactions' ||
                       item.label === 'Fraud Detection' ||
                       item.label === 'Event Monitoring' ||
+                      item.label === 'Operations' ||
                       item.label === 'Users' ||
                       item.label === 'Security'
                     ) {
@@ -1096,7 +1135,7 @@ function hasAuthEndpoint(): boolean {
             </p>
           </div>
 
-          {activePage !== 'Security' && activePage !== 'Users' && (
+          {activePage !== 'Security' && activePage !== 'Users' && activePage !== 'Operations' && (
           <div className="page-actions">
             <button
               type="button"
@@ -1434,7 +1473,37 @@ function hasAuthEndpoint(): boolean {
         )}
 
         {activePage === 'Accounts' && (
-          <AccountsPage accounts={accounts} balances={balances} balanceError={balanceError} />
+          <AccountsPage
+            accounts={accounts}
+            balances={balances}
+            balanceError={balanceError}
+            onCreateAccount={
+              currentUser && safeCreateAccountFn()
+                ? async (name, currency) => {
+                    const fn = safeCreateAccountFn()
+                    if (!fn) return
+                    await fn({ user_id: currentUser.id, name, currency })
+                    setOverviewRefreshKey((k) => k + 1)
+                  }
+                : undefined
+            }
+            onExportCsv={
+              safeDownloadCsvFn()
+                ? async (accountId, accountName) => {
+                    const fn = safeDownloadCsvFn()
+                    if (!fn) return
+                    const csv = await fn(accountId)
+                    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+                    const url = URL.createObjectURL(blob)
+                    const link = document.createElement('a')
+                    link.href = url
+                    link.download = `statement-${accountName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`
+                    link.click()
+                    URL.revokeObjectURL(url)
+                  }
+                : undefined
+            }
+          />
         )}
 
         {/* ============================================ */}
@@ -1620,6 +1689,10 @@ function hasAuthEndpoint(): boolean {
 
         {activePage === 'Users' && currentUser?.role === 'ADMIN' && (
           <UserManagement />
+        )}
+
+        {activePage === 'Operations' && currentUser?.role !== 'CUSTOMER' && (
+          <OpsConsolePage userRole={currentUser?.role} />
         )}
 
         {activePage === 'Security' && (
@@ -2044,6 +2117,49 @@ function hasAuthEndpoint(): boolean {
 
                 {/* DESTINATION ACCOUNT */}
 
+                <label htmlFor="transfer-to-mode">Destination Type</label>
+                <select
+                  id="transfer-to-mode"
+                  value={transferToMode}
+                  onChange={(event) => setTransferToMode(event.target.value as 'own' | 'iban')}
+                >
+                  <option value="own">My Account</option>
+                  <option value="iban">Recipient IBAN</option>
+                </select>
+
+                {transferToMode === 'iban' ? (
+                  <>
+                    {modalBeneficiaries.length > 0 && (
+                      <>
+                        <label htmlFor="transfer-to-beneficiary">Saved Beneficiary</label>
+                        <select
+                          id="transfer-to-beneficiary"
+                          defaultValue=""
+                          onChange={(event) => {
+                            if (event.target.value) setTransferToIban(event.target.value)
+                          }}
+                        >
+                          <option value="">Choose a saved beneficiary...</option>
+                          {modalBeneficiaries.map((b) => (
+                            <option key={b.id} value={b.account_number}>
+                              {b.name} ({b.account_number})
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    )}
+                    <label htmlFor="transfer-to-iban">Recipient IBAN</label>
+                    <input
+                      id="transfer-to-iban"
+                      type="text"
+                      placeholder="TN59..."
+                      value={transferToIban}
+                      onChange={(event) => setTransferToIban(event.target.value)}
+                      required
+                    />
+                  </>
+                ) : (
+                  <>
                 <label htmlFor="transfer-to">To Account</label>
 
                 <select
@@ -2063,6 +2179,8 @@ function hasAuthEndpoint(): boolean {
                     )
                   })}
                 </select>
+                  </>
+                )}
 
                 {/* AMOUNT */}
 
@@ -2143,7 +2261,7 @@ function hasAuthEndpoint(): boolean {
 
                 <div className="review-row">
                   <span>To</span>
-                  <strong>{getAccountName(transferTo)}</strong>
+                  <strong>{transferToMode === 'iban' ? transferToIban.toUpperCase() : getAccountName(transferTo)}</strong>
                 </div>
 
                 <div className="review-row">

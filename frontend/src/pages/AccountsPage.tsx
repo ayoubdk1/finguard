@@ -7,6 +7,7 @@ export interface AccountSummary {
   name: string
   currency: string
   type: string
+  account_number?: string | null
 }
 
 interface AccountsPageProps {
@@ -29,6 +30,7 @@ export function AccountsPage({
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState('')
   const [exportingId, setExportingId] = useState<string | null>(null)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
 
   async function handleOpenAccount(e: FormEvent) {
     e.preventDefault()
@@ -43,6 +45,14 @@ export function AccountsPage({
     } finally {
       setCreating(false)
     }
+  }
+
+  async function handleCopyIban(accountId: string, iban: string) {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(iban)
+    }
+    setCopiedId(accountId)
+    window.setTimeout(() => setCopiedId((cur) => (cur === accountId ? null : cur)), 2000)
   }
 
   async function handleExport(accountId: string, accountName: string) {
@@ -121,7 +131,19 @@ export function AccountsPage({
                 </div>
 
                 <h3>{account.name}</h3>
-                <p className="account-id">{account.id}</p>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <p className="account-id" style={{ margin: 0 }}>{account.account_number || account.id}</p>
+                  {account.account_number && (
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
+                      onClick={() => void handleCopyIban(account.id, account.account_number!)}
+                    >
+                      {copiedId === account.id ? 'Copied!' : 'Copy IBAN'}
+                    </button>
+                  )}
+                </div>
 
                 <div className="account-balance">
                   <span>Available Balance</span>
@@ -157,7 +179,7 @@ export function AccountsPage({
         </div>
       )}
 
-      {balanceError && (
+      {balanceError && accounts.length > 0 && (
         <p className="transfer-error" role="alert">
           Could not retrieve account balances.
         </p>

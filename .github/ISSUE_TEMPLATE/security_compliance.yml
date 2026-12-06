@@ -1,0 +1,30 @@
+name: Security / Compliance Enhancement
+description: Track a non-sensitive security hardening, audit, or regulatory control task
+title: "[Security/Compliance]: "
+labels: ["security", "compliance"]
+body:
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Priority / Risk Level
+      options:
+        - P0 - Critical
+        - P1 - High
+        - P2 - Medium
+        - P3 - Low
+    validations:
+      required: true
+  - type: textarea
+    id: control
+    attributes:
+      label: Control & Affected Components
+      description: Describe the security/compliance requirement and affected files or tables.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification Plan
+      description: How will this control be tested (pytest invariants, audit chain, DB roles, E2E)?
+    validations:
+      required: true

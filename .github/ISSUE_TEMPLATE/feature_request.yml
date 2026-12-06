@@ -1,0 +1,36 @@
+name: Feature / Product Request
+description: Propose a new banking feature, UX improvement, or operational capability
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: persona
+    attributes:
+      label: Target User / Role
+      options:
+        - CUSTOMER
+        - ADMIN
+        - FRAUD_ANALYST
+        - COMPLIANCE_OFFICER
+        - AUDITOR
+        - SUPPORT
+        - Platform / DevOps
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What customer or business need does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      placeholder: |
+        - [ ] Backend endpoint + Alembic migration (if schema changes)
+        - [ ] Frontend UI + unit tests
+        - [ ] CI gates (ruff, mypy, pytest >= 90%, tsc, eslint, vitest) pass
+    validations:
+      required: true

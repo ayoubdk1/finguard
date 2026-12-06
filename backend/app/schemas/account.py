@@ -20,6 +20,7 @@ class AccountResponse(BaseModel):
     name: str
     account_type: str
     currency: str
+    account_number: str | None = None
     status: str = "ACTIVE"
     created_at: datetime
 

@@ -1,0 +1,43 @@
+name: Bug Report
+description: Report a bug in FinGuard backend, frontend, ledger, or infrastructure
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting a bug! Please include console/network logs or pytest output where possible.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Component / Area
+      options:
+        - Backend API & Ledger
+        - Auth, MFA & Sessions
+        - Fraud & Compliance
+        - Frontend UI
+        - Docker / CI / Migrations
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Log in as CUSTOMER
+        2. Open Accounts -> New Transfer
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Screenshots / Error Response
+      description: Paste any HTTP status, RFC 7807 problem+json payload, or browser console output.
+      render: shell

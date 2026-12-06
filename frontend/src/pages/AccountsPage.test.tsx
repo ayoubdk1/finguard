@@ -42,4 +42,35 @@ describe('AccountsPage', () => {
 
     expect(onCreateAccount).toHaveBeenCalledWith('EUR Savings', 'EUR')
   })
+
+
+  it('copies account IBAN to clipboard', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+
+    render(
+      <AccountsPage
+        accounts={[
+          {
+            id: 'acc-1',
+            name: 'Main TND',
+            currency: 'TND',
+            type: 'CUSTOMER',
+            account_number: 'TN5910006035183598478831',
+          },
+        ]}
+        balances={[{ account_id: 'acc-1', currency: 'TND', balance_cents: 12500 }]}
+        balanceError=""
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /Copy IBAN/i }))
+    expect(writeText).toHaveBeenCalledWith('TN5910006035183598478831')
+    expect(screen.getByRole('button', { name: /Copied!/i })).toBeInTheDocument()
+  })
+
 })
