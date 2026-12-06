@@ -69,7 +69,7 @@ def test_boolean_is_not_a_valid_minor_unit_amount():
     ],
 )
 def test_smallest_valid_amount(currency, amount, expected):
-    assert to_minor_units(amount, currency) == expected
+    assert to_minor_units(amount, currency) == minor_units
 
 
 @pytest.mark.parametrize(
