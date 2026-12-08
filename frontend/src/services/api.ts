@@ -918,3 +918,66 @@ export async function cancelScheduledTransfer(scheduledId: string): Promise<{ id
   }
   return response.json() as Promise<{ id: string; status: string }>
 }
+
+
+// ============================================
+// NOTIFICATIONS & AML CASES
+// ============================================
+
+export interface NotificationItem {
+  id: string
+  event_type: string
+  title: string
+  body: string
+  read_at: string | null
+  created_at?: string
+}
+
+export interface AmlCaseItem {
+  id: string
+  user_id?: string
+  status: string
+  reason?: string
+  created_at?: string
+}
+
+export async function listNotifications(): Promise<NotificationItem[]> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/notifications`)
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to load notifications (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<NotificationItem[]>
+}
+
+export async function markNotificationRead(notificationId: string): Promise<{ id: string; read_at: string }> {
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/notifications/${encodeURIComponent(notificationId)}/read`,
+    { method: 'POST' },
+  )
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to mark notification read (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<{ id: string; read_at: string }>
+}
+
+export async function listAmlCases(): Promise<AmlCaseItem[]> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/compliance/aml/cases`)
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to load AML cases (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<AmlCaseItem[]>
+}
+
+export async function runAmlScan(): Promise<{ alerts_created?: number; cases_created?: number }> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/compliance/aml/scan`, {
+    method: 'POST',
+  })
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to run AML scan (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<{ alerts_created?: number; cases_created?: number }>
+}

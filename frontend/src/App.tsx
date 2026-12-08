@@ -6,6 +6,7 @@ import { UserManagement } from './UserManagement'
 import SecuritySettings from './SecuritySettings'
 import { Icons } from './components/Icons'
 import { HeldTransferBanner } from './components/HeldTransferBanner'
+import { NotificationsBell } from './components/NotificationsBell'
 import { formatMinorAmount } from './utils/currency'
 import { AccountsPage } from './pages/AccountsPage'
 import { TransfersPage } from './pages/TransfersPage'
@@ -144,6 +145,22 @@ function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
+
+function safeListNotificationsFn() {
+  try {
+    return typeof apiClient.listNotifications === 'function' ? apiClient.listNotifications : null
+  } catch {
+    return null
+  }
+}
+
+function safeMarkNotificationReadFn() {
+  try {
+    return typeof apiClient.markNotificationRead === 'function' ? apiClient.markNotificationRead : null
+  } catch {
+    return null
+  }
+}
 
 function safeListBeneficiariesFn() {
   try {
@@ -306,6 +323,18 @@ function hasAuthEndpoint(): boolean {
 
   const [movementsRefreshKey, setMovementsRefreshKey] = useState(0)
   const [accounts, setAccounts] = useState(FALLBACK_DEMO_ACCOUNTS)
+  const [notifications, setNotifications] = useState<apiClient.NotificationItem[]>([])
+
+  useEffect(() => {
+    if (!currentUser) return
+    const fn = safeListNotificationsFn()
+    if (!fn) return
+    let cancelled = false
+    void fn().then((items) => {
+      if (!cancelled && Array.isArray(items)) setNotifications(items)
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [currentUser, overviewRefreshKey])
 
   useEffect(() => {
     const onUnauthorized = () => {
@@ -1045,6 +1074,17 @@ function hasAuthEndpoint(): boolean {
           </div>
 
           <div className="topbar-right">
+            {currentUser && (
+              <NotificationsBell
+                notifications={notifications}
+                onMarkRead={async (id) => {
+                  const fn = safeMarkNotificationReadFn()
+                  if (!fn) return
+                  const res = await fn(id)
+                  setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read_at: res.read_at } : n)))
+                }}
+              />
+            )}
             <button
               type="button"
               className="theme-toggle-btn"
