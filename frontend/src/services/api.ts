@@ -860,3 +860,61 @@ export async function rejectChangeRequest(changeRequestId: string): Promise<Chan
   }
   return response.json() as Promise<ChangeRequestItem>
 }
+
+
+export interface ScheduledTransferItem {
+  id: string
+  source_account_id: string
+  destination_account_id: string
+  amount_cents: number
+  description: string
+  schedule_date: string
+  status: string
+}
+
+export async function createBeneficiary(payload: {
+  account_number: string
+  name: string
+}): Promise<BeneficiaryItem> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/beneficiaries`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to add beneficiary (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<BeneficiaryItem>
+}
+
+export async function createScheduledTransfer(payload: {
+  source_account_id: string
+  destination_account_id: string
+  amount_cents: number
+  description: string
+  schedule_date: string
+}): Promise<ScheduledTransferItem> {
+  const response = await fetchWithAuth(`${API_BASE_URL}/transfers/scheduled`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to schedule transfer (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<ScheduledTransferItem>
+}
+
+export async function cancelScheduledTransfer(scheduledId: string): Promise<{ id: string; status: string }> {
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/transfers/scheduled/${encodeURIComponent(scheduledId)}/cancel`,
+    { method: 'POST' },
+  )
+  if (!response.ok) {
+    const errorData: unknown = await response.json().catch(() => null)
+    throw new Error(extractProblemMessage(errorData, `Failed to cancel scheduled transfer (HTTP ${response.status})`))
+  }
+  return response.json() as Promise<{ id: string; status: string }>
+}
