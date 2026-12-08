@@ -2253,3 +2253,48 @@ tbody tr:hover {
   display: flex;
   justify-content: flex-end;
 }
+
+
+/* Notifications Bell & Popover */
+.notif-wrapper {
+  position: relative;
+}
+
+.notif-badge {
+  margin-left: 0.35rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: #10b981;
+  color: #022c22;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.notif-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.5rem);
+  width: 340px;
+  max-height: 380px;
+  overflow-y: auto;
+  z-index: 40;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: #0f172a;
+  color: #f8fafc;
+  padding: 0.9rem;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+.notif-item {
+  padding: 0.65rem 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+
+.notif-item:last-child {
+  border-bottom: none;
+}

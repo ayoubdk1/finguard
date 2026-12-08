@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  type AmlCaseItem,
   approveChangeRequest,
+  listAmlCases,
+  runAmlScan,
   type ChangeRequestItem,
   type FraudAlertItem,
   investigateFraudAlert,
@@ -17,6 +20,7 @@ interface OpsConsolePageProps {
 export function OpsConsolePage({ userRole }: OpsConsolePageProps) {
   const [alerts, setAlerts] = useState<FraudAlertItem[]>([])
   const [requests, setRequests] = useState<ChangeRequestItem[]>([])
+  const [amlCases, setAmlCases] = useState<AmlCaseItem[]>([])
   const [notes, setNotes] = useState('Verified via operations console')
   const [opsError, setOpsError] = useState('')
   const [opsMsg, setOpsMsg] = useState('')
@@ -26,12 +30,15 @@ export function OpsConsolePage({ userRole }: OpsConsolePageProps) {
     setLoading(true)
     setOpsError('')
     try {
-      const [alertList, crList] = await Promise.all([
+      const canCompliance = userRole === 'ADMIN' || userRole === 'COMPLIANCE_OFFICER'
+      const [alertList, crList, amlList] = await Promise.all([
         listFraudAlerts().catch(() => []),
         userRole === 'ADMIN' ? listChangeRequests().catch(() => []) : Promise.resolve([]),
+        canCompliance ? listAmlCases().catch(() => []) : Promise.resolve([]),
       ])
       setAlerts(Array.isArray(alertList) ? alertList : [])
       setRequests(Array.isArray(crList) ? crList : [])
+      setAmlCases(Array.isArray(amlList) ? amlList : [])
     } catch (err) {
       setOpsError(err instanceof Error ? err.message : 'Failed to load operations queue')
     } finally {
@@ -41,13 +48,16 @@ export function OpsConsolePage({ userRole }: OpsConsolePageProps) {
 
   useEffect(() => {
     let cancelled = false
+    const canCompliance = userRole === 'ADMIN' || userRole === 'COMPLIANCE_OFFICER'
     void Promise.all([
       listFraudAlerts().catch(() => []),
       userRole === 'ADMIN' ? listChangeRequests().catch(() => []) : Promise.resolve([]),
-    ]).then(([alertList, crList]) => {
+      canCompliance ? listAmlCases().catch(() => []) : Promise.resolve([]),
+    ]).then(([alertList, crList, amlList]) => {
       if (!cancelled) {
         setAlerts(Array.isArray(alertList) ? alertList : [])
         setRequests(Array.isArray(crList) ? crList : [])
+        setAmlCases(Array.isArray(amlList) ? amlList : [])
       }
     })
     return () => {
@@ -89,6 +99,18 @@ export function OpsConsolePage({ userRole }: OpsConsolePageProps) {
       setOpsMsg(`Change request ${action}d.`)
     } catch (err) {
       setOpsError(err instanceof Error ? err.message : `Failed to ${action} change request`)
+    }
+  }
+
+  async function handleRunAmlScan() {
+    setOpsError('')
+    setOpsMsg('')
+    try {
+      await runAmlScan()
+      await loadOpsData()
+      setOpsMsg('AML structuring scan completed.')
+    } catch (err) {
+      setOpsError(err instanceof Error ? err.message : 'AML scan failed')
     }
   }
 
@@ -209,6 +231,36 @@ export function OpsConsolePage({ userRole }: OpsConsolePageProps) {
                       </button>
                     </div>
                   )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {(userRole === 'ADMIN' || userRole === 'COMPLIANCE_OFFICER') && (
+        <section className="panel security-card-wide" aria-labelledby="ops-aml-heading">
+          <div className="panel-header">
+            <div>
+              <h2 id="ops-aml-heading">AML Compliance Cases ({amlCases.length})</h2>
+              <p className="security-subtitle">
+                Run anti-money-laundering structuring scans and review flagged cases.
+              </p>
+            </div>
+            <button type="button" className="primary-button" onClick={() => void handleRunAmlScan()}>
+              Run AML Scan
+            </button>
+          </div>
+          {amlCases.length === 0 ? (
+            <p className="security-subtitle">No AML cases open.</p>
+          ) : (
+            <ul className="security-session-list">
+              {amlCases.map((c) => (
+                <li key={c.id} className="security-session-item">
+                  <div className="security-session-meta">
+                    <span className="security-session-device">Case {c.id.slice(0, 8)} &bull; {c.status}</span>
+                    {c.reason && <span className="security-session-sub">{c.reason}</span>}
+                  </div>
                 </li>
               ))}
             </ul>
