@@ -6,6 +6,7 @@ from app import main as api_module
 
 import pytest
 from sqlalchemy.engine import make_url
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 # Safety: tests must use finguard_test
@@ -63,11 +64,20 @@ def world(session):
     session.add_all([ua, ub])
     session.flush()
 
-    funding = Account(
-        name="SYSTEM_FUNDING",
-        account_type=AccountType.SYSTEM,
-        currency="USD"
+    funding = session.scalar(
+        select(Account).where(
+            Account.account_type == AccountType.SYSTEM,
+            Account.name == "SYSTEM_FUNDING",
+            Account.currency == "USD",
+        )
     )
+    if funding is None:
+        funding = Account(
+            name="SYSTEM_FUNDING",
+            account_type=AccountType.SYSTEM,
+            currency="USD"
+        )
+        session.add(funding)
 
     alice = Account(
         user_id=ua.id,
@@ -83,7 +93,7 @@ def world(session):
         currency="USD"
     )
 
-    session.add_all([funding, alice, bob])
+    session.add_all([alice, bob])
     session.commit()
 
     return {

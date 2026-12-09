@@ -382,7 +382,14 @@ def create_step_up_token(user_id: UUID, *, amount_cents: int, destination_accoun
     return jwt.encode(payload, get_jwt_secret(), algorithm=JWT_ALGORITHM)
 
 
-def verify_step_up_token(token: str, *, expected_user_id: UUID, expected_amount_cents: int, expected_destination_id: UUID) -> bool:
+def verify_step_up_token(
+    token: str,
+    *,
+    expected_user_id: UUID,
+    expected_amount_cents: int,
+    expected_destination_id: UUID,
+    consume: bool = False,
+) -> bool:
     try:
         claims = jwt.decode(
             token,
@@ -392,11 +399,17 @@ def verify_step_up_token(token: str, *, expected_user_id: UUID, expected_amount_
             audience=f"{JWT_AUDIENCE}:stepup",
             options={"require": ["sub", "type", "amount_cents", "destination_account_id", "iat", "exp", "iss", "aud", "jti"]},
         )
-        return (
+        jti = str(claims["jti"])
+        if is_access_token_revoked(jti):
+            return False
+        ok = (
             claims.get("type") == "step_up"
             and claims.get("sub") == str(expected_user_id)
             and int(claims.get("amount_cents", -1)) == expected_amount_cents
             and claims.get("destination_account_id") == str(expected_destination_id)
         )
+        if ok and consume:
+            revoke_access_token(jti, float(claims["exp"]))
+        return ok
     except (jwt.InvalidTokenError, ValueError, TypeError):
         return False

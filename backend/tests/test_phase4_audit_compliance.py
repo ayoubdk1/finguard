@@ -56,14 +56,14 @@ def test_p4_admin_controls_self_last_admin_and_four_eyes(client, session):
         assert client.patch(f"/admin/users/{admin1.id}", json={"role": "CUSTOMER"}).status_code == 409
         assert client.patch(f"/admin/users/{admin1.id}", json={"status": "DISABLED"}).status_code == 409
 
-        r_req = client.post(f"/admin/approvals/role-change?user_id={target.id}&new_role=FRAUD_ANALYST")
+        r_req = client.post("/admin/change-requests", json={"type": "ROLE_CHANGE", "payload": {"user_id": str(target.id), "role": "FRAUD_ANALYST"}})
         assert r_req.status_code == 201
         approval_id = r_req.json()["id"]
 
-        assert client.post(f"/admin/approvals/{approval_id}/approve").status_code == 409
+        assert client.post(f"/admin/change-requests/{approval_id}/approve").status_code == 409
 
         app.dependency_overrides[get_current_user] = lambda: admin2
-        assert client.post(f"/admin/approvals/{approval_id}/approve").status_code == 200
+        assert client.post(f"/admin/change-requests/{approval_id}/approve").status_code == 200
         session.expire_all()
         assert session.get(User, target.id).role == "FRAUD_ANALYST"
     finally:

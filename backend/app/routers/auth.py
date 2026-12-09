@@ -29,6 +29,7 @@ from app.schemas.auth import (
     ResetPasswordRequest,
     SessionItem,
     SessionListResponse,
+    StepUpRequest,
     TokenResponse,
 )
 from app.security.dependencies import get_current_user, require_recent_login
@@ -48,6 +49,7 @@ from app.security.rate_limit import (
     check_login_rate_limit,
     check_mfa_rate_limit,
     check_refresh_rate_limit,
+    check_step_up_rate_limit,
     extract_client_ip,
     record_failed_login_and_check_spray,
 )
@@ -381,27 +383,43 @@ def read_current_user(current_user: User = Depends(get_current_user)):
 @router.post("/auth/step-up", status_code=status.HTTP_200_OK)
 def issue_sca_step_up_token(
     request: Request,
-    payload: dict = Body(...),
+    payload: StepUpRequest,
     current_user: User = Depends(get_current_user),
 ):
-    current_password = str(payload.get("current_password") or "")
-    totp_code = str(payload.get("totp_code") or "").strip()
-    amount_cents = int(payload.get("amount_cents") or 0)
-    dest_raw = str(payload.get("destination_account_id") or "")
-    if amount_cents <= 0 or not dest_raw:
-        raise HTTPException(status_code=422, detail="amount_cents (>0) and destination_account_id are required")
-    dest_id = UUID(dest_raw)
+    check_step_up_rate_limit(str(current_user.id))
+    totp_code = (payload.totp_code or "").strip()
+    now = datetime.now(timezone.utc)
 
     with SessionLocal() as session:
-        user = session.get(User, current_user.id)
-        if user is None or not user.password_hash or not verify_password(current_password, user.password_hash):
+        user = session.scalar(select(User).where(User.id == current_user.id).with_for_update())
+        if user is None:
+            raise HTTPException(status_code=401, detail="Invalid credentials for step-up authentication")
+        if user.mfa_locked_until is not None:
+            locked_until = user.mfa_locked_until if user.mfa_locked_until.tzinfo else user.mfa_locked_until.replace(tzinfo=timezone.utc)
+            if locked_until > now:
+                raise HTTPException(status_code=423, detail="Account step-up is temporarily locked due to failed attempts")
+        if not user.password_hash or not verify_password(payload.current_password, user.password_hash):
+            user.mfa_failed_attempts += 1
+            if user.mfa_failed_attempts >= MFA_MAX_FAILED:
+                user.mfa_locked_until = now + timedelta(minutes=MFA_LOCKOUT_MINUTES)
+            session.commit()
             raise HTTPException(status_code=401, detail="Invalid credentials for step-up authentication")
         if user.mfa_enabled and user.mfa_secret:
             step = verify_totp_with_step(decrypt_mfa_secret(user.mfa_secret), totp_code, last_step=user.mfa_last_totp_step)
             if step is None:
+                user.mfa_failed_attempts += 1
+                if user.mfa_failed_attempts >= MFA_MAX_FAILED:
+                    user.mfa_locked_until = now + timedelta(minutes=MFA_LOCKOUT_MINUTES)
+                session.commit()
                 raise HTTPException(status_code=401, detail="Valid TOTP code required for step-up")
             user.mfa_last_totp_step = step
-        step_tok = create_step_up_token(user.id, amount_cents=amount_cents, destination_account_id=dest_id)
+        user.mfa_failed_attempts = 0
+        user.mfa_locked_until = None
+        step_tok = create_step_up_token(
+            user.id,
+            amount_cents=payload.amount_cents,
+            destination_account_id=payload.destination_account_id,
+        )
         record_audit_event(
             session,
             action="SCA_STEP_UP_ISSUED",
@@ -411,7 +429,7 @@ def issue_sca_step_up_token(
             actor_role=user.role,
             ip_address=get_client_ip(request),
             request_id=get_request_id(request),
-            after={"amount_cents": amount_cents, "destination_account_id": str(dest_id)},
+            after={"amount_cents": payload.amount_cents, "destination_account_id": str(payload.destination_account_id)},
         )
         session.commit()
         return {"step_up_token": step_tok, "expires_in_seconds": 120}

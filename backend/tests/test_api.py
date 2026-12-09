@@ -1,5 +1,6 @@
 import uuid
 import pytest
+from sqlalchemy import select
 from app.db.models import Account, AccountType
 from app.services.ledger import EntryInput, post_transaction
 
@@ -96,14 +97,22 @@ def test_deposit_idempotency(client, session):
     assert account_response.status_code == 201
     account_id = account_response.json()["id"]
 
-    # 3. Create a simulated funding account
-    funding = Account(
-        name="SYSTEM_FUNDING",
-        account_type=AccountType.SYSTEM,
-        currency="TND"
+    # 3. Create or reuse a simulated funding account
+    funding = session.scalar(
+        select(Account).where(
+            Account.account_type == AccountType.SYSTEM,
+            Account.name == "SYSTEM_FUNDING",
+            Account.currency == "TND",
+        )
     )
-    session.add(funding)
-    session.commit()
+    if funding is None:
+        funding = Account(
+            name="SYSTEM_FUNDING",
+            account_type=AccountType.SYSTEM,
+            currency="TND"
+        )
+        session.add(funding)
+        session.commit()
 
     # 4. Make the first deposit
     key = f"deposit-test-{uuid.uuid4().hex}"
@@ -196,14 +205,22 @@ def test_multi_currency_deposit(
     assert account_response.status_code == 201
     account_id = account_response.json()["id"]
 
-    # 3. Create a funding account in the SAME currency
-    funding = Account(
-        name="SYSTEM_FUNDING",
-        account_type=AccountType.SYSTEM,
-        currency=currency,
+    # 3. Create or reuse a funding account in the SAME currency
+    funding = session.scalar(
+        select(Account).where(
+            Account.account_type == AccountType.SYSTEM,
+            Account.name == "SYSTEM_FUNDING",
+            Account.currency == currency,
+        )
     )
-    session.add(funding)
-    session.commit()
+    if funding is None:
+        funding = Account(
+            name="SYSTEM_FUNDING",
+            account_type=AccountType.SYSTEM,
+            currency=currency,
+        )
+        session.add(funding)
+        session.commit()
 
     # 4. Make the first deposit
     key = f"multi-deposit-{uuid.uuid4().hex}"
@@ -269,14 +286,22 @@ def test_deposit_supported_currencies(client, session, currency, amount_minor):
     assert account_response.status_code == 201
     account_id = account_response.json()["id"]
 
-    # 3. Create a funding account in the SAME currency
-    funding = Account(
-        name="SYSTEM_FUNDING",
-        account_type=AccountType.SYSTEM,
-        currency=currency,
+    # 3. Create or reuse a funding account in the SAME currency
+    funding = session.scalar(
+        select(Account).where(
+            Account.account_type == AccountType.SYSTEM,
+            Account.name == "SYSTEM_FUNDING",
+            Account.currency == currency,
+        )
     )
-    session.add(funding)
-    session.commit()
+    if funding is None:
+        funding = Account(
+            name="SYSTEM_FUNDING",
+            account_type=AccountType.SYSTEM,
+            currency=currency,
+        )
+        session.add(funding)
+        session.commit()
 
     # 4. Make the first deposit
     key = f"multi-deposit-{uuid.uuid4().hex}"
@@ -313,7 +338,18 @@ def test_deposit_supported_currencies(client, session, currency, amount_minor):
     assert second.json()["balance_cents"] == amount_minor
 
 
-def test_deposit_without_matching_funding_account(client):
+def test_deposit_without_matching_funding_account(client, session):
+    eur_funding = session.scalar(
+        select(Account).where(
+            Account.account_type == AccountType.SYSTEM,
+            Account.name == "SYSTEM_FUNDING",
+            Account.currency == "EUR",
+        )
+    )
+    if eur_funding is not None:
+        session.delete(eur_funding)
+        session.commit()
+
     # 1. Create a test user
     user_response = client.post(
         "/users",
@@ -625,14 +661,22 @@ def test_same_currency_transfers(
     source_id = source_response.json()["id"]
     destination_id = destination_response.json()["id"]
 
-    # 2. Create funding account
-    funding = Account(
-        name="SYSTEM_FUNDING",
-        account_type=AccountType.SYSTEM,
-        currency=currency,
+    # 2. Create or reuse funding account
+    funding = session.scalar(
+        select(Account).where(
+            Account.account_type == AccountType.SYSTEM,
+            Account.name == "SYSTEM_FUNDING",
+            Account.currency == currency,
+        )
     )
-    session.add(funding)
-    session.commit()
+    if funding is None:
+        funding = Account(
+            name="SYSTEM_FUNDING",
+            account_type=AccountType.SYSTEM,
+            currency=currency,
+        )
+        session.add(funding)
+        session.commit()
 
     # 3. Fund the source account
     post_transaction(

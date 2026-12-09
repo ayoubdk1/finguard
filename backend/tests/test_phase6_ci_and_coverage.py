@@ -63,13 +63,13 @@ def test_p6_admin_audit_logs_deposit_four_eyes_and_statement_dates(client, world
     prev = app.dependency_overrides.get(get_current_user)
     app.dependency_overrides[get_current_user] = lambda: admin1
     try:
-        r_req = client.post("/deposits/request", json={"account_id": str(world["alice"].id), "amount_cents": 25_000})
+        r_req = client.post("/admin/change-requests", json={"type": "MANUAL_DEPOSIT", "payload": {"account_id": str(world["alice"].id), "amount_cents": 25_000}})
         assert r_req.status_code == 201
         appr_id = r_req.json()["id"]
-        assert client.post(f"/deposits/{appr_id}/approve").status_code == 409
+        assert client.post(f"/admin/change-requests/{appr_id}/approve").status_code == 409
 
         app.dependency_overrides[get_current_user] = lambda: admin2
-        assert client.post(f"/deposits/{appr_id}/approve").status_code == 200
+        assert client.post(f"/admin/change-requests/{appr_id}/approve").status_code == 200
         assert client.get("/admin/audit-logs").status_code == 200
         assert client.post(f"/admin/users/{admin1.id}/reset-password", json={"new_password": "NewStrongPassword123!"}).status_code == 200
         assert client.get(f"/admin/users/{admin1.id}/login-history").status_code == 200
@@ -125,10 +125,11 @@ def test_p6_dependencies_email_and_admin_coverage(client, monkeypatch):
     r_new = client.post("/admin/users", json={"email": f"p6c-{uuid.uuid4().hex[:6]}@example.com", "full_name": "P6 Created", "password": "StrongPassword123!", "role": "CUSTOMER"})
     assert r_new.status_code == 201
     uid = r_new.json()["id"]
-    assert client.patch(f"/admin/users/{uid}", json={"full_name": "Updated", "role": "FRAUD_ANALYST", "status": "DISABLED"}).status_code == 200
+    assert client.patch(f"/admin/users/{uid}", json={"role": "FRAUD_ANALYST"}).status_code == 409
+    assert client.patch(f"/admin/users/{uid}", json={"full_name": "Updated", "status": "DISABLED"}).status_code == 200
     assert client.delete(f"/admin/users/{uid}/sessions/{uuid.uuid4()}").status_code in (200, 204, 404)
     assert client.get(f"/accounts/{uuid.uuid4()}/statement").status_code in (403, 404)
-    assert client.post(f"/admin/approvals/{uuid.uuid4()}/approve").status_code == 404
+    assert client.post(f"/admin/change-requests/{uuid.uuid4()}/approve").status_code == 404
 
 
 def test_p6_outbox_worker_and_health_edge_cases(client, monkeypatch):
@@ -160,8 +161,7 @@ def test_p6_404_error_branches(client):
     assert client.post(f"/admin/users/{missing}/reset-password", json={"new_password": "StrongPassword123!"}).status_code == 404
     assert client.get(f"/admin/users/{missing}/login-history").status_code == 404
     assert client.get(f"/admin/users/{missing}/sessions").status_code == 404
-    assert client.post(f"/admin/approvals/role-change?user_id={missing}&new_role=ADMIN").status_code == 404
-    assert client.post(f"/deposits/{missing}/approve").status_code == 404
+    assert client.post(f"/admin/change-requests/{missing}/reject").status_code == 404
 
 
 def test_p6_rbac_403_and_docs_coverage(client):
@@ -181,10 +181,8 @@ def test_p6_rbac_403_and_docs_coverage(client):
         assert client.get(f"/admin/users/{missing}/login-history").status_code == 403
         assert client.get(f"/admin/users/{missing}/sessions").status_code == 403
         assert client.delete(f"/admin/users/{missing}/sessions/{missing}").status_code == 403
-        assert client.post(f"/admin/approvals/role-change?user_id={missing}&new_role=ADMIN").status_code == 403
-        assert client.post(f"/admin/approvals/{missing}/approve").status_code == 403
-        assert client.post("/deposits/request", json={"account_id": str(missing), "amount_cents": 100}).status_code == 403
-        assert client.post(f"/deposits/{missing}/approve").status_code == 403
+        assert client.post("/admin/change-requests", json={"type": "ROLE_CHANGE", "payload": {"user_id": str(missing), "role": "ADMIN"}}).status_code == 403
+        assert client.post(f"/admin/change-requests/{missing}/approve").status_code == 403
         assert client.get(f"/accounts/{missing}/statement").status_code == 404
         assert client.get("/fraud/alerts").status_code == 403
         assert client.post(f"/fraud/alerts/{missing}/assign", json={"analyst_id": str(missing)}).status_code == 403

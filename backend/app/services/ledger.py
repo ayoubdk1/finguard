@@ -54,6 +54,20 @@ def compute_request_hash(payload: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def get_system_account(session: Session, name: str, currency: str) -> Account:
+    """Return the unique SYSTEM account for (name, currency) or raise AccountNotFound."""
+    acct = session.scalar(
+        select(Account).where(
+            Account.account_type == AccountType.SYSTEM,
+            Account.name == name,
+            Account.currency == currency,
+        )
+    )
+    if acct is None:
+        raise AccountNotFound(f"{currency} {name} system account not found")
+    return acct
+
+
 def get_balance(session: Session, account_id: uuid.UUID) -> int:
     """Rule I4: the balance is always derived from the ledger."""
     val = session.scalar(

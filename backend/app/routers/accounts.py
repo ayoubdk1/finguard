@@ -12,6 +12,8 @@ from sqlalchemy.exc import IntegrityError
 from app.db.models import (
     Account,
     AccountType,
+    FraudAlert,
+    FraudAlertStatus,
     LedgerEntry,
     Notification,
     Transaction,
@@ -360,21 +362,47 @@ def update_account_status(
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     with SessionLocal() as db:
-        account = db.get(Account, account_id)
+        account = db.scalar(select(Account).where(Account.id == account_id).with_for_update())
         if account is None:
             raise HTTPException(status_code=404, detail="Account not found")
         if account.account_type != AccountType.CUSTOMER:
             raise HTTPException(status_code=400, detail="Cannot change status of system accounts")
         if account.status == "CLOSED" and payload.status != "CLOSED":
             raise HTTPException(status_code=409, detail="Closed accounts cannot be reopened")
-        if payload.status == "CLOSED" and (get_balance(db, account.id) != 0 or get_active_holds_total(db, account.id) > 0):
-            raise HTTPException(status_code=409, detail="Cannot close account with non-zero balance or active holds")
+        if payload.status == "CLOSED":
+            raise HTTPException(
+                status_code=409,
+                detail="Closing an account requires four-eyes approval via /admin/change-requests (ACCOUNT_STATUS)",
+            )
+        if account.status == "FROZEN" and payload.status == "ACTIVE":
+            raise HTTPException(
+                status_code=409,
+                detail="Unfreezing an account requires four-eyes approval via /admin/change-requests (ACCOUNT_STATUS)",
+            )
+        clean_reason = (payload.reason or "").strip()
+        if payload.status == "FROZEN" and len(clean_reason) < 3:
+            raise HTTPException(
+                status_code=422,
+                detail="A reason (min 3 characters) is required for emergency account freeze",
+            )
 
         old_status = account.status
         account.status = payload.status
-        account.status_reason = payload.reason
+        account.status_reason = clean_reason or payload.reason
         account.status_changed_by = current_user.id
         account.status_changed_at = datetime.now(timezone.utc)
+        if payload.status == "FROZEN":
+            db.add(
+                FraudAlert(
+                    transaction_id=None,
+                    account_id=account.id,
+                    risk_score=1000,
+                    reasons=["EMERGENCY_ACCOUNT_FREEZE"],
+                    status=FraudAlertStatus.PENDING.value,
+                    analyst_id=current_user.id,
+                    analyst_notes=f"Emergency freeze by {current_user.email}: {clean_reason}",
+                )
+            )
         record_audit_event(
             db,
             action=f"ACCOUNT_STATUS_{payload.status}",
@@ -385,7 +413,7 @@ def update_account_status(
             ip_address=get_client_ip(request),
             request_id=get_request_id(request),
             before={"status": old_status},
-            after={"status": payload.status},
+            after={"status": payload.status, "reason": clean_reason or None},
         )
         db.commit()
         db.refresh(account)

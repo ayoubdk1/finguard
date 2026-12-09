@@ -20,7 +20,7 @@ from app.db.models import (
     Transaction,
 )
 from app.services.fx import calculate_fx_conversion, get_latest_rate
-from app.services.ledger import EntryInput, compute_request_hash, post_transaction
+from app.services.ledger import AccountNotFound, EntryInput, compute_request_hash, get_system_account, post_transaction
 
 DISPUTE_REASONS = {"DUPLICATE", "FRAUD", "OPERATIONAL_ERROR", "CHARGEBACK"}
 
@@ -103,13 +103,10 @@ def open_dispute_with_provisional_credit(
     src_acct = db.get(Account, debit.account_id)
     if src_acct is None:
         raise HTTPException(status_code=404, detail="Source account not found")
-    suspense = db.scalar(
-        select(Account).where(Account.account_type == AccountType.SYSTEM, Account.name == "SYSTEM_DISPUTE_SUSPENSE", Account.currency == src_acct.currency)
-    )
-    if suspense is None:
-        suspense = Account(name="SYSTEM_DISPUTE_SUSPENSE", account_type=AccountType.SYSTEM, currency=src_acct.currency)
-        db.add(suspense)
-        db.flush()
+    try:
+        suspense = get_system_account(db, "SYSTEM_DISPUTE_SUSPENSE", src_acct.currency)
+    except AccountNotFound as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     amt = abs(int(debit.amount))
     prov_tx = post_transaction(
         session=db,

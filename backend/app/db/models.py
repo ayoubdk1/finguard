@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -110,6 +111,14 @@ class Account(Base):
         UniqueConstraint("id", "currency", name="uq_accounts_id_currency"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="ck_accounts_currency_format"),
         CheckConstraint("status IN ('ACTIVE', 'FROZEN', 'DORMANT', 'CLOSED')", name="ck_accounts_status"),
+        Index(
+            "uq_accounts_system_name_currency",
+            "name",
+            "currency",
+            unique=True,
+            postgresql_where=text("account_type = 'SYSTEM'"),
+            sqlite_where=text("account_type = 'SYSTEM'"),
+        ),
     )
 
 class Transaction(Base):

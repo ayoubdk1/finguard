@@ -21,6 +21,8 @@ MFA_MAX_ATTEMPTS = int(os.getenv("FINGUARD_MFA_RATE_LIMIT_MAX", "5"))
 MFA_WINDOW_SECONDS = float(os.getenv("FINGUARD_MFA_RATE_LIMIT_WINDOW_SECONDS", "60"))
 REFRESH_MAX_ATTEMPTS = int(os.getenv("FINGUARD_REFRESH_RATE_LIMIT_MAX", "10"))
 REFRESH_WINDOW_SECONDS = float(os.getenv("FINGUARD_REFRESH_RATE_LIMIT_WINDOW_SECONDS", "60"))
+STEP_UP_MAX_ATTEMPTS = int(os.getenv("FINGUARD_STEP_UP_RATE_LIMIT_MAX", "5"))
+STEP_UP_WINDOW_SECONDS = float(os.getenv("FINGUARD_STEP_UP_RATE_LIMIT_WINDOW_SECONDS", "60"))
 
 _buckets: dict[str, list[float]] = defaultdict(list)
 _lock = threading.Lock()
@@ -158,6 +160,10 @@ def check_mfa_rate_limit(account_key: str) -> None:
 
 def check_refresh_rate_limit(family_key: str) -> None:
     check_rate_limit("refresh:family", family_key, REFRESH_MAX_ATTEMPTS, REFRESH_WINDOW_SECONDS, "Too many token refresh attempts.")
+
+
+def check_step_up_rate_limit(user_key: str) -> None:
+    check_rate_limit("step_up:acct", user_key, STEP_UP_MAX_ATTEMPTS, STEP_UP_WINDOW_SECONDS, "Too many step-up authentication attempts. Please try again later.")
 
 
 def reset_login_rate_limits() -> None:

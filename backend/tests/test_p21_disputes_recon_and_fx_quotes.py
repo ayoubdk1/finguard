@@ -25,8 +25,11 @@ def _persisted_admin(session) -> User:
 def test_p21_fx_quotes_and_exposure_monitoring(client, session, world):
     admin = _persisted_admin(session)
     session.add(ExchangeRate(base_currency="USD", target_currency="EUR", rate=Decimal("920000"), fee_bps=50))
-    fx_acct = Account(name="SYSTEM_FX", account_type=AccountType.SYSTEM, currency="USD")
-    session.add(fx_acct)
+    from sqlalchemy import select
+    fx_acct = session.scalar(select(Account).where(Account.account_type == AccountType.SYSTEM, Account.name == "SYSTEM_FX", Account.currency == "USD"))
+    if fx_acct is None:
+        fx_acct = Account(name="SYSTEM_FX", account_type=AccountType.SYSTEM, currency="USD")
+        session.add(fx_acct)
     session.commit()
 
     prev = app.dependency_overrides.get(get_current_user)

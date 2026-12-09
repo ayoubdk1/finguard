@@ -127,21 +127,20 @@ def test_p19_maker_checker_and_held_transfer_branch_coverage(client, session, wo
         assert client.post(f"/admin/change-requests/{uuid.uuid4()}/reject").status_code == 404
 
         # ROLE_CHANGE invalid role, missing user, and valid approval
-        r_bad_role = client.post("/admin/change-requests", json={"type": "ROLE_CHANGE", "payload": {"user_id": str(cust.id), "role": "SUPER"}})
+        assert client.post("/admin/change-requests", json={"type": "ROLE_CHANGE", "payload": {"user_id": str(cust.id), "role": "SUPER"}}).status_code == 422
         r_missing_u = client.post("/admin/change-requests", json={"type": "ROLE_CHANGE", "payload": {"user_id": str(uuid.uuid4()), "role": "AUDITOR"}})
         r_ok_role = client.post("/admin/change-requests", json={"type": "ROLE_CHANGE", "payload": {"user_id": str(cust.id), "role": "AUDITOR"}})
         r_rej = client.post("/admin/change-requests", json={"type": "MFA_RESET", "payload": {"user_id": str(cust.id)}})
 
         # List with filter
         listed = client.get("/admin/change-requests?status_filter=PENDING")
-        assert listed.status_code == 200 and len(listed.json()) >= 4
+        assert listed.status_code == 200 and len(listed.json()) >= 3
 
         # Self-reject blocked
         assert client.post(f"/admin/change-requests/{r_rej.json()['id']}/reject").status_code == 409
 
         # Checker processes them
         app.dependency_overrides[get_current_user] = lambda: admin2
-        assert client.post(f"/admin/change-requests/{r_bad_role.json()['id']}/approve").status_code == 422
         assert client.post(f"/admin/change-requests/{r_missing_u.json()['id']}/approve").status_code == 404
         assert client.post(f"/admin/change-requests/{r_ok_role.json()['id']}/approve").status_code == 200
         assert client.post(f"/admin/change-requests/{r_ok_role.json()['id']}/approve").status_code == 409
@@ -156,17 +155,15 @@ def test_p19_maker_checker_and_held_transfer_branch_coverage(client, session, wo
 
         # ACCOUNT_STATUS invalid status, missing account, system account
         app.dependency_overrides[get_current_user] = lambda: admin1
-        r_as1 = client.post("/admin/change-requests", json={"type": "ACCOUNT_STATUS", "payload": {"account_id": str(world["alice"].id), "status": "BOGUS"}})
+        assert client.post("/admin/change-requests", json={"type": "ACCOUNT_STATUS", "payload": {"account_id": str(world["alice"].id), "status": "BOGUS"}}).status_code == 422
         r_as2 = client.post("/admin/change-requests", json={"type": "ACCOUNT_STATUS", "payload": {"account_id": str(uuid.uuid4()), "status": "FROZEN"}})
         r_as3 = client.post("/admin/change-requests", json={"type": "ACCOUNT_STATUS", "payload": {"account_id": str(world["funding"].id), "status": "FROZEN"}})
-        r_dep_bad = client.post("/admin/change-requests", json={"type": "MANUAL_DEPOSIT", "payload": {"account_id": str(world["alice"].id), "amount_cents": -5}})
+        assert client.post("/admin/change-requests", json={"type": "MANUAL_DEPOSIT", "payload": {"account_id": str(world["alice"].id), "amount_cents": -5}}).status_code == 422
         r_dep_404 = client.post("/admin/change-requests", json={"type": "MANUAL_DEPOSIT", "payload": {"account_id": str(uuid.uuid4()), "amount_cents": 100}})
         r_mfa_404 = client.post("/admin/change-requests", json={"type": "MFA_RESET", "payload": {"user_id": str(uuid.uuid4())}})
         app.dependency_overrides[get_current_user] = lambda: admin2
-        assert client.post(f"/admin/change-requests/{r_as1.json()['id']}/approve").status_code == 422
         assert client.post(f"/admin/change-requests/{r_as2.json()['id']}/approve").status_code == 404
         assert client.post(f"/admin/change-requests/{r_as3.json()['id']}/approve").status_code == 400
-        assert client.post(f"/admin/change-requests/{r_dep_bad.json()['id']}/approve").status_code == 422
         assert client.post(f"/admin/change-requests/{r_dep_404.json()['id']}/approve").status_code == 404
         assert client.post(f"/admin/change-requests/{r_mfa_404.json()['id']}/approve").status_code == 404
 
@@ -228,21 +225,20 @@ def test_p19_maker_checker_and_held_transfer_branch_coverage(client, session, wo
         assert client.post(f"/admin/change-requests/{uuid.uuid4()}/reject").status_code == 404
 
         # ROLE_CHANGE invalid role, missing user, and valid approval
-        r_bad_role = client.post("/admin/change-requests", json={"type": "ROLE_CHANGE", "payload": {"user_id": str(cust.id), "role": "SUPER"}})
+        assert client.post("/admin/change-requests", json={"type": "ROLE_CHANGE", "payload": {"user_id": str(cust.id), "role": "SUPER"}}).status_code == 422
         r_missing_u = client.post("/admin/change-requests", json={"type": "ROLE_CHANGE", "payload": {"user_id": str(uuid.uuid4()), "role": "AUDITOR"}})
         r_ok_role = client.post("/admin/change-requests", json={"type": "ROLE_CHANGE", "payload": {"user_id": str(cust.id), "role": "AUDITOR"}})
         r_rej = client.post("/admin/change-requests", json={"type": "MFA_RESET", "payload": {"user_id": str(cust.id)}})
 
         # List with filter
         listed = client.get("/admin/change-requests?status_filter=PENDING")
-        assert listed.status_code == 200 and len(listed.json()) >= 4
+        assert listed.status_code == 200 and len(listed.json()) >= 3
 
         # Self-reject blocked
         assert client.post(f"/admin/change-requests/{r_rej.json()['id']}/reject").status_code == 409
 
         # Checker processes them
         app.dependency_overrides[get_current_user] = lambda: admin2
-        assert client.post(f"/admin/change-requests/{r_bad_role.json()['id']}/approve").status_code == 422
         assert client.post(f"/admin/change-requests/{r_missing_u.json()['id']}/approve").status_code == 404
         assert client.post(f"/admin/change-requests/{r_ok_role.json()['id']}/approve").status_code == 200
         assert client.post(f"/admin/change-requests/{r_ok_role.json()['id']}/approve").status_code == 409
@@ -257,17 +253,15 @@ def test_p19_maker_checker_and_held_transfer_branch_coverage(client, session, wo
 
         # ACCOUNT_STATUS invalid status, missing account, system account
         app.dependency_overrides[get_current_user] = lambda: admin1
-        r_as1 = client.post("/admin/change-requests", json={"type": "ACCOUNT_STATUS", "payload": {"account_id": str(world["alice"].id), "status": "BOGUS"}})
+        assert client.post("/admin/change-requests", json={"type": "ACCOUNT_STATUS", "payload": {"account_id": str(world["alice"].id), "status": "BOGUS"}}).status_code == 422
         r_as2 = client.post("/admin/change-requests", json={"type": "ACCOUNT_STATUS", "payload": {"account_id": str(uuid.uuid4()), "status": "FROZEN"}})
         r_as3 = client.post("/admin/change-requests", json={"type": "ACCOUNT_STATUS", "payload": {"account_id": str(world["funding"].id), "status": "FROZEN"}})
-        r_dep_bad = client.post("/admin/change-requests", json={"type": "MANUAL_DEPOSIT", "payload": {"account_id": str(world["alice"].id), "amount_cents": -5}})
+        assert client.post("/admin/change-requests", json={"type": "MANUAL_DEPOSIT", "payload": {"account_id": str(world["alice"].id), "amount_cents": -5}}).status_code == 422
         r_dep_404 = client.post("/admin/change-requests", json={"type": "MANUAL_DEPOSIT", "payload": {"account_id": str(uuid.uuid4()), "amount_cents": 100}})
         r_mfa_404 = client.post("/admin/change-requests", json={"type": "MFA_RESET", "payload": {"user_id": str(uuid.uuid4())}})
         app.dependency_overrides[get_current_user] = lambda: admin2
-        assert client.post(f"/admin/change-requests/{r_as1.json()['id']}/approve").status_code == 422
         assert client.post(f"/admin/change-requests/{r_as2.json()['id']}/approve").status_code == 404
         assert client.post(f"/admin/change-requests/{r_as3.json()['id']}/approve").status_code == 400
-        assert client.post(f"/admin/change-requests/{r_dep_bad.json()['id']}/approve").status_code == 422
         assert client.post(f"/admin/change-requests/{r_dep_404.json()['id']}/approve").status_code == 404
         assert client.post(f"/admin/change-requests/{r_mfa_404.json()['id']}/approve").status_code == 404
 

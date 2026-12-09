@@ -217,7 +217,7 @@ class AdminCreateUserRequest(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=255)
     password: str = Field(min_length=12, max_length=128)
-    role: Literal["CUSTOMER", "ADMIN", "FRAUD_ANALYST", "AUDITOR"] = "CUSTOMER"
+    role: Literal["CUSTOMER", "ADMIN", "FRAUD_ANALYST", "AUDITOR", "COMPLIANCE_OFFICER", "SUPPORT"] = "CUSTOMER"
     status: Literal["ACTIVE", "SUSPENDED", "DISABLED"] = "ACTIVE"
 
     @field_validator("email")
@@ -239,7 +239,7 @@ class AdminUpdateUserRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     full_name: str | None = Field(default=None, min_length=1, max_length=255)
-    role: Literal["CUSTOMER", "ADMIN", "FRAUD_ANALYST", "AUDITOR"] | None = None
+    role: Literal["CUSTOMER", "ADMIN", "FRAUD_ANALYST", "AUDITOR", "COMPLIANCE_OFFICER", "SUPPORT"] | None = None
     status: Literal["ACTIVE", "SUSPENDED", "DISABLED"] | None = None
 
     @field_validator("full_name")
@@ -290,3 +290,12 @@ class LoginHistoryItem(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str
+
+
+class StepUpRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=128)
+    totp_code: str | None = Field(default=None, max_length=32)
+    amount_cents: int = Field(gt=0, strict=True)
+    destination_account_id: UUID

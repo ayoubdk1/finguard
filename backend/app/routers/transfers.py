@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -12,7 +13,6 @@ from app.core.metrics import FRAUD_RISK_SCORE, TRANSFERS_TOTAL
 from app.db.models import (
     Account,
     AccountType,
-    ApprovalRequest,
     BalanceHold,
     FraudAlert,
     FraudAlertStatus,
@@ -28,6 +28,7 @@ from app.schemas.deposit import DepositCreate
 from app.schemas.transfer import TransferCreate, TransferResponse
 from app.security.dependencies import ensure_user_owns_account_id, get_current_user
 from app.security.permissions import Permission, Role, has_permission
+from app.security.tokens import verify_step_up_token
 from app.services.audit import get_client_ip, get_request_id, record_audit_event
 from app.services.banking_ops import validate_iban
 from app.services.fx import ExchangeRateNotFound, StaleExchangeRateError, calculate_fx_conversion, get_latest_rate
@@ -41,6 +42,7 @@ from app.services.ledger import (
     compute_request_hash,
     create_balance_hold,
     get_balance,
+    get_system_account,
     post_transaction,
 )
 from app.services.limits import DailyLimitExceeded, TransactionLimitExceeded, check_transfer_limits
@@ -75,6 +77,12 @@ def create_deposit(
         data.account_id, current_user, require_write=True
     )
 
+    if os.getenv("FINGUARD_ENV", "development").lower() == "production":
+        raise HTTPException(
+            status_code=403,
+            detail="Direct deposits are disabled in production; use /admin/change-requests (MANUAL_DEPOSIT)",
+        )
+
     with SessionLocal() as db:
 
         # 1. Find customer account
@@ -92,19 +100,10 @@ def create_deposit(
             raise HTTPException(status_code=403, detail=f"Account is {account.status.lower()} and cannot accept deposits")
 
         # 2. Find SYSTEM_FUNDING for the customer's currency
-        funding = db.scalar(
-            select(Account).where(
-                Account.name == "SYSTEM_FUNDING",
-                Account.account_type == AccountType.SYSTEM,
-                Account.currency == account.currency,
-            )
-        )
-
-        if funding is None:
-            raise HTTPException(
-                status_code=409,
-                detail=f"{account.currency} SYSTEM_FUNDING account not found",
-            )
+        try:
+            funding = get_system_account(db, "SYSTEM_FUNDING", account.currency)
+        except AccountNotFound as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
         # 4. Post balanced ledger entries
         # Deposits do NOT create TransferPosted events
@@ -214,6 +213,7 @@ def create_transfer(
         max_length=100,
         alias="Idempotency-Key",
     ),
+    x_step_up_token: str | None = Header(default=None, alias="X-Step-Up-Token"),
     current_user: User = Depends(get_current_user),
 ):
     if not has_permission(current_user.role, Permission.TRANSFER_CREATE):
@@ -323,14 +323,11 @@ def create_transfer(
                         fx_rate = get_latest_rate(db, src_peek.currency, dst_peek.currency)
                     except (ExchangeRateNotFound, StaleExchangeRateError) as exc:
                         raise HTTPException(status_code=400, detail=str(exc)) from exc
-                    fx_src_acct = db.scalar(
-                        select(Account).where(Account.name == "SYSTEM_FX", Account.currency == src_peek.currency)
-                    )
-                    fx_dst_acct = db.scalar(
-                        select(Account).where(Account.name == "SYSTEM_FX", Account.currency == dst_peek.currency)
-                    )
-                    if fx_src_acct is None or fx_dst_acct is None:
-                        raise HTTPException(status_code=409, detail="SYSTEM_FX clearing account not configured")
+                    try:
+                        fx_src_acct = get_system_account(db, "SYSTEM_FX", src_peek.currency)
+                        fx_dst_acct = get_system_account(db, "SYSTEM_FX", dst_peek.currency)
+                    except AccountNotFound as exc:
+                        raise HTTPException(status_code=409, detail=str(exc)) from exc
                     sys_fx_src_id = fx_src_acct.id
                     sys_fx_dst_id = fx_dst_acct.id
 
@@ -466,6 +463,24 @@ def create_transfer(
                     TRANSFERS_TOTAL.labels(currency=source.currency, status="BLOCKED").inc()
                     raise HTTPException(status_code=403, detail="Transfer blocked by fraud policy (SIMULATED_HOLD)")
 
+                sca_threshold = int(os.getenv("FINGUARD_SCA_THRESHOLD_CENTS", "2000000"))
+                if x_step_up_token is not None:
+                    if not verify_step_up_token(
+                        x_step_up_token,
+                        expected_user_id=current_user.id,
+                        expected_amount_cents=data.amount_cents,
+                        expected_destination_id=destination.id,
+                        consume=True,
+                    ):
+                        db.rollback()
+                        raise HTTPException(status_code=403, detail="Invalid, expired, or already-used X-Step-Up-Token")
+                elif data.amount_cents >= sca_threshold:
+                    db.rollback()
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"Step-up authentication (X-Step-Up-Token) required for transfers >= {sca_threshold} cents",
+                    )
+
                 converted_amount_cents = None
                 fee_cents = None
                 effective_rate = None
@@ -507,20 +522,7 @@ def create_transfer(
                         EntryInput(sys_fx_src_id, data.amount_cents - fee_cents),
                     ]
                     if fee_cents > 0:
-                        fee_account = db.scalar(
-                            select(Account).where(
-                                Account.name == "SYSTEM_FX_FEE_REVENUE",
-                                Account.currency == source.currency,
-                            )
-                        )
-                        if fee_account is None:
-                            fee_account = Account(
-                                name="SYSTEM_FX_FEE_REVENUE",
-                                account_type=AccountType.SYSTEM,
-                                currency=source.currency,
-                            )
-                            db.add(fee_account)
-                            db.flush()
+                        fee_account = get_system_account(db, "SYSTEM_FX_FEE_REVENUE", source.currency)
                         entries.append(EntryInput(fee_account.id, fee_cents))
                     else:
                         entries = [
@@ -845,47 +847,6 @@ def refund_transfer(
                 db.rollback()
                 logger.warning("Refund SQLAlchemy error: %s", exc)
                 raise HTTPException(status_code=503, detail="Database temporarily unavailable; please retry") from exc
-
-@router.post("/deposits/request", status_code=201)
-def request_deposit_approval(data: DepositCreate, request: Request, current_user: User = Depends(get_current_user)):
-    if not has_permission(current_user.role, Permission.DEPOSIT_CREATE):
-        raise HTTPException(status_code=403, detail="Insufficient permissions")
-    with SessionLocal() as db:
-        req = ApprovalRequest(action_type="DEPOSIT", target_id=data.account_id, payload={"amount_cents": data.amount_cents}, requested_by=current_user.id)
-        db.add(req)
-        db.flush()
-        record_audit_event(db, action="DEPOSIT_REQUESTED", resource_type="DEPOSIT", resource_id=req.id, actor_id=current_user.id, ip_address=get_client_ip(request), request_id=get_request_id(request), details={"amount_cents": data.amount_cents})
-        db.commit()
-        return {"id": str(req.id), "status": req.status}
-
-
-@router.post("/deposits/{approval_id}/approve", status_code=200)
-def approve_deposit_request(approval_id: UUID, request: Request, current_user: User = Depends(get_current_user)):
-    if not has_permission(current_user.role, Permission.DEPOSIT_CREATE):
-        raise HTTPException(status_code=403, detail="Insufficient permissions")
-    with SessionLocal() as db:
-        req = db.get(ApprovalRequest, approval_id)
-        if req is None or req.action_type != "DEPOSIT":
-            raise HTTPException(status_code=404, detail="Deposit approval request not found")
-        if req.status != "PENDING":
-            raise HTTPException(status_code=409, detail="Approval request already resolved")
-        if req.requested_by == current_user.id:
-            raise HTTPException(status_code=409, detail="Four-eyes violation: requester cannot approve")
-        target = db.get(Account, req.target_id)
-        if target is None:
-            raise HTTPException(status_code=404, detail="Target account not found")
-        sys_acct = db.scalar(select(Account).where(Account.account_type == AccountType.SYSTEM, Account.currency == target.currency))
-        if sys_acct is None:
-            raise HTTPException(status_code=500, detail="System funding account not found")
-        amt = int(req.payload["amount_cents"])
-        tx = post_transaction(db, idempotency_key=f"dep-appr:{req.id}", idempotency_scope=f"deposit:{target.id}", description="Approved deposit", entries=[EntryInput(sys_acct.id, -amt), EntryInput(target.id, amt)])
-        req.status = "APPROVED"
-        req.approved_by = current_user.id
-        req.resolved_at = datetime.now(timezone.utc)
-        record_audit_event(db, action="DEPOSIT_APPROVED", resource_type="DEPOSIT", resource_id=tx.id, actor_id=current_user.id, ip_address=get_client_ip(request), request_id=get_request_id(request), details={"approval_id": str(req.id), "amount_cents": amt})
-        db.commit()
-        return {"id": str(req.id), "status": req.status, "transaction_id": str(tx.id)}
-
 
 @router.post("/transfers/held", status_code=202)
 def create_held_transfer(

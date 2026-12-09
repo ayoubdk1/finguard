@@ -158,13 +158,13 @@ def test_p13_admin_password_policy_and_governance(client, session):
         direct_prom = client.patch(f"/admin/users/{uid}", headers=hdr1, json={"role": "ADMIN"})
         assert direct_prom.status_code == 409
 
-        assert client.post(f"/admin/approvals/role-change?user_id={uid}&new_role=SUPERUSER", headers=hdr1).status_code == 422
+        assert client.post("/admin/change-requests", headers=hdr1, json={"type": "ROLE_CHANGE", "payload": {"user_id": uid, "role": "SUPERUSER"}}).status_code == 422
 
-        req_resp = client.post(f"/admin/approvals/role-change?user_id={uid}&new_role=ADMIN", headers=hdr1)
+        req_resp = client.post("/admin/change-requests", headers=hdr1, json={"type": "ROLE_CHANGE", "payload": {"user_id": uid, "role": "ADMIN"}})
         assert req_resp.status_code == 201
         app_id = req_resp.json()["id"]
-        assert any(a["id"] == app_id for a in client.get("/admin/approvals?status_filter=PENDING", headers=hdr1).json())
-        assert client.post(f"/admin/approvals/{app_id}/reject", headers=hdr2).status_code == 200
+        assert any(a["id"] == app_id for a in client.get("/admin/change-requests?status_filter=PENDING", headers=hdr1).json())
+        assert client.post(f"/admin/change-requests/{app_id}/reject", headers=hdr2).status_code == 200
 
         logs = session.query(AuditLog).filter(AuditLog.action == "USER_CREATED", AuditLog.resource_id == uid).all()
         assert len(logs) == 1
@@ -227,9 +227,10 @@ def test_p14_fx_replay_returns_conversion_details(client, session, world):
     src = world["alice"]
     u = session.get(User, src.user_id)
     eur_user_acct = Account(user_id=u.id, name="Alice EUR", account_type=AccountType.CUSTOMER, currency="EUR")
-    sys_usd = Account(name="SYSTEM_FX", account_type=AccountType.SYSTEM, currency="USD")
-    sys_eur = Account(name="SYSTEM_FX", account_type=AccountType.SYSTEM, currency="EUR")
-    session.add_all([eur_user_acct, sys_usd, sys_eur])
+    session.add(eur_user_acct)
+    for ccy in ("USD", "EUR"):
+        if session.scalar(select(Account).where(Account.account_type == AccountType.SYSTEM, Account.name == "SYSTEM_FX", Account.currency == ccy)) is None:
+            session.add(Account(name="SYSTEM_FX", account_type=AccountType.SYSTEM, currency=ccy))
     session.add(ExchangeRate(base_currency="USD", target_currency="EUR", rate=Decimal("900000"), fee_bps=50))
     session.commit()
 
