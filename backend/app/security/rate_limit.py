@@ -163,7 +163,9 @@ def check_refresh_rate_limit(family_key: str) -> None:
 
 
 def check_step_up_rate_limit(user_key: str) -> None:
-    check_rate_limit("step_up:acct", user_key, STEP_UP_MAX_ATTEMPTS, STEP_UP_WINDOW_SECONDS, "Too many step-up authentication attempts. Please try again later.")
+    max_attempts = int(os.getenv("FINGUARD_STEP_UP_RATE_LIMIT_MAX", str(STEP_UP_MAX_ATTEMPTS)))
+    window_seconds = float(os.getenv("FINGUARD_STEP_UP_RATE_LIMIT_WINDOW_SECONDS", str(STEP_UP_WINDOW_SECONDS)))
+    check_rate_limit("step_up:acct", user_key, max_attempts, window_seconds, "Too many step-up authentication attempts. Please try again later.")
 
 
 def reset_login_rate_limits() -> None:

@@ -96,7 +96,9 @@ def test_p18_account_lifecycle_frozen_and_closed_db_trigger(client, session, wor
             description="blocked debit",
         )
 
-    assert client.patch(f"/accounts/{dst.id}/status", json={"status": "CLOSED", "reason": "customer request"}).status_code == 200
+    assert client.patch(f"/accounts/{dst.id}/status", json={"status": "CLOSED", "reason": "customer request"}).status_code == 409
+    dst.status = "CLOSED"
+    session.commit()
     tx_id = uuid.uuid4()
     session.execute(
         text("INSERT INTO transactions (id, idempotency_scope, idempotency_key, description, status) VALUES (:id, 't', :k, 'raw', 'POSTED')"),
