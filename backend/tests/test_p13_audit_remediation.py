@@ -2,6 +2,7 @@ import concurrent.futures
 import time
 import uuid
 from decimal import Decimal
+from sqlalchemy import select
 from unittest.mock import patch
 
 import pyotp

@@ -399,7 +399,7 @@ def update_account_status(
                     risk_score=1000,
                     reasons=["EMERGENCY_ACCOUNT_FREEZE"],
                     status=FraudAlertStatus.PENDING.value,
-                    analyst_id=current_user.id,
+                    analyst_id=current_user.id if db.get(User, current_user.id) is not None else None,
                     analyst_notes=f"Emergency freeze by {current_user.email}: {clean_reason}",
                 )
             )

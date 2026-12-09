@@ -64,7 +64,7 @@ def get_system_account(session: Session, name: str, currency: str) -> Account:
         )
     )
     if acct is None:
-        raise AccountNotFound(f"{currency} {name} system account not found")
+        raise AccountNotFound(f"{currency} {name} account not found")
     return acct
 
 

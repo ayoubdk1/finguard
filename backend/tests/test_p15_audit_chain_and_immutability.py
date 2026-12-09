@@ -55,7 +55,7 @@ def test_p15_auditor_only_get_audit_and_route_instrumentation(client, session, w
         app.dependency_overrides[get_current_user] = lambda: admin
         r_dep = client.post("/deposits", headers={"Idempotency-Key": str(uuid.uuid4())}, json={"account_id": str(world["alice"].id), "amount_cents": 2500, "description": "dep"})
         assert r_dep.status_code == 201
-        r_st = client.patch(f"/accounts/{world['bob'].id}/status", json={"status": "FROZEN"})
+        r_st = client.patch(f"/accounts/{world['bob'].id}/status", json={"status": "FROZEN", "reason": "Emergency fraud review"})
         assert r_st.status_code == 200
         r_fr = client.post(f"/fraud/alerts/{alert.id}/resolve", json={"decision": "APPROVED", "analyst_notes": "verified ok"})
         assert r_fr.status_code == 200
