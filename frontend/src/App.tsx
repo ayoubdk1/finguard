@@ -1,17 +1,25 @@
 import * as apiClient from './services/api'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { BrowserRouter, MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { RequireRole } from './components/RequireRole'
 
 import { LoginForm } from './LoginForm'
-import { UserManagement } from './UserManagement'
-import SecuritySettings from './SecuritySettings'
+import { UserManagement } from './features/users'
+import { SecuritySettings } from './features/security'
 import { Icons } from './components/Icons'
 import { HeldTransferBanner } from './components/HeldTransferBanner'
 import { NotificationsBell } from './components/NotificationsBell'
 import { formatMinorAmount } from './utils/currency'
-import { AccountsPage } from './pages/AccountsPage'
-import { TransfersPage } from './pages/TransfersPage'
-import { EventMonitoringPage } from './pages/EventMonitoringPage'
-import { OpsConsolePage } from './pages/OpsConsolePage'
+import { I18nProvider, useI18n } from './i18n/I18nContext'
+import type { Locale } from './i18n/translations'
+import { getVisibleNavItems, NAV_ITEMS } from './navigation/navConfig'
+import { AccountsPage } from './features/accounts'
+import { TransfersPage } from './features/transfers'
+import { EventMonitoringPage } from './features/monitoring'
+import { OpsConsolePage } from './features/operations'
+import { DisputesPage } from './features/disputes'
+import { KycPage } from './features/kyc'
+import { DepositRequestPage } from './features/deposits'
 import {
   getCurrentUser,
   logoutUser,
@@ -51,18 +59,6 @@ const FALLBACK_DEMO_ACCOUNTS = [
 // ============================================
 // SIDEBAR MENU
 // ============================================
-
-const menuItems = [
-  { label: 'Dashboard' },
-  { label: 'Accounts' },
-  { label: 'Transfers' },
-  { label: 'Transactions' },
-  { label: 'Fraud Detection' },
-  { label: 'Event Monitoring' },
-  { label: 'Operations' },
-  { label: 'Users' },
-  { label: 'Security' },
-]
 
 type AccountMovement = TransactionHistoryItem & {
   accountId: string
@@ -137,7 +133,9 @@ function readPendingTransfer(): PendingTransfer | null {
   }
 }
 
-function App() {
+function AppContent() {
+  const { locale, bcp47, setLocale, t } = useI18n()
+  const [sessionMessage, setSessionMessage] = useState<string | null>(null)
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [theme, setTheme] = useState<'dark' | 'light'>('dark')
@@ -216,16 +214,10 @@ function hasAuthEndpoint(): boolean {
     setCurrentUser(null)
   }
 
-  const [activePage, setActivePage] = useState<
-    | 'Dashboard'
-    | 'Accounts'
-    | 'Transfers'
-    | 'Transactions'
-    | 'Fraud Detection'
-    | 'Event Monitoring'
-    | 'Operations'
-    | 'Users' | 'Security'
-  >('Dashboard')
+  const location = useLocation()
+  const navigate = useNavigate()
+  const currentNav = NAV_ITEMS.find((item) => location.pathname.startsWith(item.path)) ?? NAV_ITEMS[0]
+  const activePage = currentNav.label
 
   // ============================================
   // DATA REFRESH
@@ -341,6 +333,7 @@ function hasAuthEndpoint(): boolean {
       setCurrentUser(null)
       setAccounts([])
       setBalances(null)
+      setSessionMessage(t('auth.sessionExpired'))
     }
     window.addEventListener('finguard:unauthorized', onUnauthorized)
     return () => window.removeEventListener('finguard:unauthorized', onUnauthorized)
@@ -456,10 +449,11 @@ function hasAuthEndpoint(): boolean {
   // CALCULATE TOTAL BALANCE
   // ============================================
 
-  const totalBalanceCents = balances?.reduce(
-    (total, account) => total + account.balance_cents,
-    0
-  )
+  const balancesByCurrency = (balances ?? []).reduce<Record<string, number>>((acc, account) => {
+    const ccy = (account.currency || 'USD').toUpperCase()
+    acc[ccy] = (acc[ccy] ?? 0) + account.balance_cents
+    return acc
+  }, {})
 
   // ============================================
   // LOAD ACCOUNT TRANSACTIONS
@@ -855,7 +849,7 @@ function hasAuthEndpoint(): boolean {
   // ============================================
 
   useEffect(() => {
-    if ((!currentUser && hasAuthEndpoint()) || activePage !== 'Event Monitoring') {
+    if ((!currentUser && hasAuthEndpoint()) || currentNav.id !== 'monitoring') {
       return
     }
 
@@ -900,7 +894,7 @@ function hasAuthEndpoint(): boolean {
       cancelled = true
       window.clearInterval(intervalId)
     }
-  }, [currentUser, activePage, eventRefreshVersion])
+  }, [currentUser, currentNav.id, eventRefreshVersion])
 
   // ============================================
   // REFRESH ALL DASHBOARD DATA
@@ -932,7 +926,9 @@ function hasAuthEndpoint(): boolean {
   if (!currentUser && import.meta.env.MODE !== 'test') {
     return (
       <LoginForm
+        sessionMessage={sessionMessage}
         onSuccess={async () => {
+          setSessionMessage(null)
           try {
             const u = await getCurrentUser()
             setCurrentUser(u)
@@ -979,55 +975,27 @@ function hasAuthEndpoint(): boolean {
           <p className="section-label">WORKSPACE</p>
 
           <nav aria-label="Main navigation">
-            {menuItems.filter((item) => {
-              if (currentUser?.role === 'CUSTOMER' && (item.label === 'Fraud Detection' || item.label === 'Event Monitoring' || item.label === 'Operations')) return false
-              if (item.label === 'Users' && currentUser && currentUser.role !== 'ADMIN') return false
-              return true
-            }).map((item) => {
-              const available =
-                item.label === 'Dashboard' ||
-                item.label === 'Accounts' ||
-                item.label === 'Transfers' ||
-                item.label === 'Transactions' ||
-                (item.label === 'Users' && currentUser?.role === 'ADMIN') ||
-                item.label === 'Security' || ((item.label === 'Fraud Detection' || item.label === 'Event Monitoring' || item.label === 'Operations') && currentUser?.role !== 'CUSTOMER')
-
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  className={`menu-item ${
-                    activePage === item.label ? 'active' : ''
-                  }`}
-                  disabled={!available}
-                  onClick={() => {
-                    if (item.label === 'Transfers') {
-                      openTransferModal()
-                      return
-                    }
-
-                    if (
-                      item.label === 'Dashboard' ||
-                      item.label === 'Accounts' ||
-                      item.label === 'Transfers' ||
-                      item.label === 'Transactions' ||
-                      item.label === 'Fraud Detection' ||
-                      item.label === 'Event Monitoring' ||
-                      item.label === 'Operations' ||
-                      item.label === 'Users' ||
-                      item.label === 'Security'
-                    ) {
-                      setActivePage(item.label)
-                    }
-                  }}
-                >
-                  <span className="menu-icon">{Icons[item.label]}</span>
-                  <span>{item.label}</span>
-
-                  {!available && <small>Soon</small>}
-                </button>
-              )
-            })}
+            {getVisibleNavItems(currentUser?.role)
+              .map((item) => {
+                const iconKey = item.label as keyof typeof Icons
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`menu-item ${currentNav.id === item.id ? 'active' : ''}`}
+                    onClick={() => {
+                      if (item.id === 'transfers') {
+                        openTransferModal()
+                        return
+                      }
+                      navigate(item.path)
+                    }}
+                  >
+                    <span className="menu-icon">{Icons[iconKey] ?? Icons.Dashboard}</span>
+                    <span>{locale === 'en' ? item.label : t(item.i18nKey, item.label)}</span>
+                  </button>
+                )
+              })}
           </nav>
         </div>
 
@@ -1040,12 +1008,35 @@ function hasAuthEndpoint(): boolean {
               <div className="sidebar-user-role">
                 {currentUser.role}
               </div>
+              <div className="sidebar-lang-row" style={{ display: 'flex', gap: '4px', marginBottom: '8px' }}>
+                {(['en', 'fr', 'ar'] as Locale[]).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setLocale(code)}
+                    aria-pressed={locale === code}
+                    style={{
+                      flex: 1,
+                      padding: '4px 6px',
+                      fontSize: '11px',
+                      fontWeight: locale === code ? 700 : 500,
+                      borderRadius: '4px',
+                      border: '1px solid rgba(255,255,255,0.2)',
+                      background: locale === code ? 'rgba(255,255,255,0.18)' : 'transparent',
+                      color: 'inherit',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {code.toUpperCase()}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 onClick={handleLogout}
                 className="sidebar-logout-btn"
               >
-                Se déconnecter
+                {t('auth.logout')}
               </button>
             </div>
           ) : (
@@ -1229,14 +1220,16 @@ function hasAuthEndpoint(): boolean {
         {/* STATISTICS */}
         {/* ===================================== */}
 
-        {activePage === 'Dashboard' && (
+        <Routes>
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/dashboard" element={(
           <>
             <section className="stats-grid">
               {/* TOTAL BALANCE */}
 
               <div className="stat-card">
                 <div className="stat-top">
-                  <span>Total Balance</span>
+                  <span>{t('dashboard.totalBalance')}</span>
                   <span className="stat-icon" aria-hidden="true">
                     <svg
                       width="18"
@@ -1254,14 +1247,21 @@ function hasAuthEndpoint(): boolean {
                   </span>
                 </div>
 
-                <h2>
-                  {balances
-                    ? totalBalanceCents?.toLocaleString('en-US')
-                    : balanceError
-                      ? 'Unavailable'
-                      : 'Loading...'}{' '}
-                  <small>cents</small>
-                </h2>
+                <div data-testid="per-currency-totals">
+                  {balances ? (
+                    Object.keys(balancesByCurrency).length > 0 ? (
+                      Object.entries(balancesByCurrency).map(([ccy, cents]) => (
+                        <h2 key={ccy} style={{ margin: '2px 0' }}>
+                          {formatMinorAmount(cents, ccy, bcp47)}
+                        </h2>
+                      ))
+                    ) : (
+                      <h2>{t('dashboard.noBalances')}</h2>
+                    )
+                  ) : (
+                    <h2>{balanceError ? t('common.unavailable') : t('common.loading')}</h2>
+                  )}
+                </div>
 
                 <p>
                   {balanceError
@@ -1502,17 +1502,13 @@ function hasAuthEndpoint(): boolean {
               </div>
             </section>
           </>
-        )}
-
-        {/* ============================================ */}
-        {/* ACCOUNTS PAGE */}
+          )} />
+          {/* ACCOUNTS & TRANSFERS */}
         {/* ============================================ */}
 
-        {activePage === 'Transfers' && (
-          <TransfersPage accounts={accounts} onOpenNewTransfer={openTransferModal} />
-        )}
+        <Route path="/transfers" element={<RequireRole routeId="transfers" role={currentUser?.role}><TransfersPage accounts={accounts} onOpenNewTransfer={openTransferModal} /></RequireRole>} />
 
-        {activePage === 'Accounts' && (
+        <Route path="/accounts" element={(
           <AccountsPage
             accounts={accounts}
             balances={balances}
@@ -1544,13 +1540,11 @@ function hasAuthEndpoint(): boolean {
                 : undefined
             }
           />
-        )}
-
-        {/* ============================================ */}
-        {/* TRANSACTIONS PAGE */}
+          )} />
+          {/* TRANSACTIONS */}
         {/* ============================================ */}
 
-        {activePage === 'Transactions' && (
+        <Route path="/transactions" element={(
           <section className="transactions-page">
             <div className="transactions-page-header">
               <div>
@@ -1721,29 +1715,24 @@ function hasAuthEndpoint(): boolean {
               movements: one debit and one credit.
             </p>
           </section>
-        )}
-
-        {/* ============================================ */}
-        {/* ADMINISTRATION / USERS PAGE */}
+          )} />
+          {/* ADMIN / OPS / SECURITY */}
         {/* ============================================ */}
 
-        {activePage === 'Users' && currentUser?.role === 'ADMIN' && (
-          <UserManagement />
-        )}
+        <Route path="/users" element={<RequireRole routeId="users" role={currentUser?.role}><UserManagement /></RequireRole>} />
 
-        {activePage === 'Operations' && currentUser?.role !== 'CUSTOMER' && (
-          <OpsConsolePage userRole={currentUser?.role} />
-        )}
+        <Route path="/disputes" element={<RequireRole routeId="disputes" role={currentUser?.role}><DisputesPage /></RequireRole>} />
+          <Route path="/kyc" element={<RequireRole routeId="kyc" role={currentUser?.role}><KycPage /></RequireRole>} />
+          <Route path="/deposit-request" element={<RequireRole routeId="deposit-request" role={currentUser?.role}><DepositRequestPage accounts={accounts} /></RequireRole>} />
+          <Route path="/operations" element={<RequireRole routeId="operations" role={currentUser?.role}><OpsConsolePage userRole={currentUser?.role} /></RequireRole>} />
 
-        {activePage === 'Security' && (
-          <SecuritySettings currentUser={currentUser} onUserUpdated={async () => { setCurrentUser(await getCurrentUser()) }} />
-        )}
+        <Route path="/security" element={<SecuritySettings currentUser={currentUser} onUserUpdated={async () => { setCurrentUser(await getCurrentUser()) }} />} />
 
         {/* ============================================ */}
         {/* FRAUD DETECTION PAGE */}
         {/* ============================================ */}
 
-        {activePage === 'Fraud Detection' && currentUser?.role !== 'CUSTOMER' && (
+        <Route path="/fraud" element={<RequireRole routeId="fraud" role={currentUser?.role}>
           <section className="risk-page">
             <div className="risk-page-header">
               <div>
@@ -1988,20 +1977,13 @@ function hasAuthEndpoint(): boolean {
               </div>
             </div>
           </section>
-        )}
-
-        {/* ============================================ */}
-        {/* EVENT MONITORING PAGE */}
+          </RequireRole>} />
+          {/* EVENT MONITORING */}
         {/* ============================================ */}
 
-        {activePage === 'Event Monitoring' && currentUser?.role !== 'CUSTOMER' && (
-          <EventMonitoringPage
-            eventMonitoring={eventMonitoring}
-            eventMonitoringLoading={eventMonitoringLoading}
-            eventMonitoringError={eventMonitoringError}
-            onRefresh={() => setEventRefreshVersion((current) => current + 1)}
-          />
-        )}
+        <Route path="/monitoring" element={<RequireRole routeId="monitoring" role={currentUser?.role}><EventMonitoringPage eventMonitoring={eventMonitoring} eventMonitoringLoading={eventMonitoringLoading} eventMonitoringError={eventMonitoringError} onRefresh={() => setEventRefreshVersion((current) => current + 1)} /></RequireRole>} />
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
 
         {/* FOOTER */}
 
@@ -2377,6 +2359,18 @@ function hasAuthEndpoint(): boolean {
         </div>
       )}
     </div>
+  )
+}
+
+export function App() {
+  const RouterWrapper = import.meta.env.MODE === 'test' ? MemoryRouter : BrowserRouter
+  const routerProps = import.meta.env.MODE === 'test' ? { initialEntries: ['/dashboard'] } : {}
+  return (
+    <I18nProvider>
+      <RouterWrapper {...routerProps}>
+        <AppContent />
+      </RouterWrapper>
+    </I18nProvider>
   )
 }
 

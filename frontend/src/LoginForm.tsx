@@ -8,11 +8,12 @@ import {
 
 interface LoginFormProps {
   onSuccess: () => void
+  sessionMessage?: string | null
 }
 
 type AuthMode = 'login' | 'mfa' | 'forgot' | 'reset'
 
-export function LoginForm({ onSuccess }: LoginFormProps) {
+export function LoginForm({ onSuccess, sessionMessage }: LoginFormProps) {
   const [mode, setMode] = useState<AuthMode>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -154,6 +155,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
           </div>
         )}
 
+        {!error && sessionMessage && <div className="auth-error" role="alert">{sessionMessage}</div>}
         <form onSubmit={handleSubmit} className="auth-form">
           {(mode === 'login' || mode === 'forgot') && (
             <div className="auth-field">

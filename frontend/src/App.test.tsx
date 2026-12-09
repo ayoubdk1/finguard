@@ -48,7 +48,7 @@ describe('FinGuard Dashboard', () => {
         render(<App />)
 
         expect(
-            await screen.findByText(/5,000/)
+            await screen.findByText(/5\.000/)
         ).toBeInTheDocument()
 
         expect(

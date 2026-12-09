@@ -981,3 +981,79 @@ export async function runAmlScan(): Promise<{ alerts_created?: number; cases_cre
   }
   return response.json() as Promise<{ alerts_created?: number; cases_created?: number }>
 }
+
+// ============================================
+async function apiPost<T>(endpoint: string, body: unknown): Promise<T> {
+  const response = await fetchWithAuth(`${API_BASE_URL}${endpoint}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    let message = response.statusText || `Request failed (${response.status})`
+    try {
+      const data = await response.json()
+      message = extractProblemMessage(data, message)
+    } catch {
+      // ignore
+    }
+    throw new Error(message)
+  }
+  return response.json() as Promise<T>
+}
+
+// P1: DISPUTES, KYC & MANUAL DEPOSIT REQUESTS
+// ============================================
+
+export async function openDispute(payload: { transaction_id: string; reason: string }) {
+  return apiPost<{ dispute_id: string; status: string; provisional_tx_id: string; deadline_at: string }>('/disputes', payload)
+}
+
+export async function resolveDispute(disputeId: string, payload: { outcome: string }) {
+  return apiPost<{ dispute_id: string; status: string }>(`/disputes/${disputeId}/resolve`, payload)
+}
+
+export async function onboardComplianceCustomer(payload: {
+  user_id: string
+  legal_name: string
+  dob: string
+  nationality: string
+  national_id: string
+  address?: string
+}) {
+  return apiPost<{ customer_id: string; kyc_status: string; risk_rating: string }>('/compliance/customers', payload)
+}
+
+export async function verifyCustomerKyc(
+  customerId: string,
+  payload: { kyc_tier: string; doc_type: string; storage_ref: string; sha256: string },
+) {
+  return apiPost<{ customer_id: string; kyc_status: string; kyc_tier: string }>(
+    `/compliance/customers/${customerId}/verify`,
+    payload,
+  )
+}
+
+export async function screenComplianceName(name: string) {
+  return apiPost<Record<string, unknown>>('/compliance/screen', { name })
+}
+
+export async function submitManualDepositRequest(payload: {
+  account_id: string
+  amount_cents: number
+  description?: string
+  reason: string
+}) {
+  return apiPost<{ id: string; status: string; request_type: string }>('/admin/change-requests', {
+    request_type: 'MANUAL_DEPOSIT',
+    target_type: 'ACCOUNT',
+    target_id: payload.account_id,
+    reason: payload.reason,
+    ttl_hours: 24,
+    payload: {
+      account_id: payload.account_id,
+      amount_cents: payload.amount_cents,
+      description: payload.description || 'Manual deposit request',
+    },
+  })
+}
