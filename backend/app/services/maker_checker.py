@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -22,6 +22,7 @@ from app.services.ledger import (
     post_transaction,
 )
 
+PayloadT = TypeVar("PayloadT", bound=BaseModel)
 ALLOWED_ROLES = {r.value for r in Role}
 ALLOWED_ACCOUNT_STATUSES = {"ACTIVE", "FROZEN", "DORMANT", "CLOSED"}
 MAX_MANUAL_DEPOSIT_CENTS = 100_000_000  # 1,000,000.00 major units per maker-checker deposit
@@ -87,7 +88,7 @@ def validate_change_payload(change_type: str, payload: dict[str, Any]) -> dict[s
     return parsed.model_dump(mode="json")
 
 
-def _parse_handler_payload(model_cls: type[BaseModel], payload: dict[str, Any]) -> BaseModel:
+def _parse_handler_payload(model_cls: type[PayloadT], payload: dict[str, Any]) -> PayloadT:
     clean = {k: v for k, v in payload.items() if k != "_change_request_id"}
     try:
         return model_cls.model_validate(clean)
@@ -98,7 +99,6 @@ def _parse_handler_payload(model_cls: type[BaseModel], payload: dict[str, Any]) 
 
 def _handle_role_change(db: Session, payload: dict[str, Any], _approver_id: UUID) -> dict[str, Any]:
     data = _parse_handler_payload(RoleChangePayload, payload)
-    assert isinstance(data, RoleChangePayload)
     if data.role not in ALLOWED_ROLES:
         raise HTTPException(status_code=422, detail="Invalid role in change request")
     target = db.scalar(select(User).where(User.id == data.user_id).with_for_update())
@@ -117,7 +117,6 @@ def _handle_role_change(db: Session, payload: dict[str, Any], _approver_id: UUID
 
 def _handle_user_status(db: Session, payload: dict[str, Any], _approver_id: UUID) -> dict[str, Any]:
     data = _parse_handler_payload(UserStatusPayload, payload)
-    assert isinstance(data, UserStatusPayload)
     target = db.scalar(select(User).where(User.id == data.user_id).with_for_update())
     if target is None:
         raise HTTPException(status_code=404, detail="Target user not found")
@@ -136,7 +135,6 @@ def _handle_user_status(db: Session, payload: dict[str, Any], _approver_id: UUID
 
 def _handle_account_status(db: Session, payload: dict[str, Any], approver_id: UUID) -> dict[str, Any]:
     data = _parse_handler_payload(AccountStatusPayload, payload)
-    assert isinstance(data, AccountStatusPayload)
     reason = (data.reason or "Maker-checker approved").strip() or "Maker-checker approved"
     if data.status not in ALLOWED_ACCOUNT_STATUSES:
         raise HTTPException(status_code=422, detail="Invalid account status")
@@ -159,7 +157,6 @@ def _handle_account_status(db: Session, payload: dict[str, Any], approver_id: UU
 
 def _handle_manual_deposit(db: Session, payload: dict[str, Any], _approver_id: UUID) -> dict[str, Any]:
     data = _parse_handler_payload(ManualDepositPayload, payload)
-    assert isinstance(data, ManualDepositPayload)
     acct = db.get(Account, data.account_id)
     if acct is None or acct.account_type != AccountType.CUSTOMER:
         raise HTTPException(status_code=404, detail="Customer account not found")
@@ -186,7 +183,6 @@ def _handle_manual_deposit(db: Session, payload: dict[str, Any], _approver_id: U
 
 def _handle_mfa_reset(db: Session, payload: dict[str, Any], _approver_id: UUID) -> dict[str, Any]:
     data = _parse_handler_payload(MfaResetPayload, payload)
-    assert isinstance(data, MfaResetPayload)
     target = db.scalar(select(User).where(User.id == data.user_id).with_for_update())
     if target is None:
         raise HTTPException(status_code=404, detail="Target user not found")
