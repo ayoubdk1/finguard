@@ -29,6 +29,10 @@ def test_model_metadata_sidecar_exists():
     assert data["version"] == "1.0.0"
     assert "cv_5fold_ap_ci95" in data
     assert "dataset_sha256" in data
+    import sklearn
+    assert data.get("sklearn_version") == sklearn.__version__, (
+        "Retrain backend/models/fraud_gradient_boosting.joblib for the installed scikit-learn version"
+    )
 
 
 def test_transfer_auto_creates_fraud_alert_and_state_machine(client, session, world, monkeypatch):

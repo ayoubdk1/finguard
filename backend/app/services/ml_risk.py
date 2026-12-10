@@ -1,10 +1,13 @@
 import hashlib
 import json
+import logging
 from functools import lru_cache
 from pathlib import Path
 
 import joblib
 import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 MODEL_FILE = Path(__file__).resolve().parents[2] / "models" / "fraud_gradient_boosting.joblib"
 META_FILE = Path(__file__).resolve().parents[2] / "models" / "fraud_gradient_boosting.meta.json"
@@ -37,6 +40,7 @@ def is_fraud_model_ready() -> bool:
         load_fraud_model()
         return True
     except Exception:
+        logger.exception("Fraud model readiness check failed")
         return False
 
 
