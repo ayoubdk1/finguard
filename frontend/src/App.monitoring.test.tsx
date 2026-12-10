@@ -18,6 +18,7 @@ import userEvent from '@testing-library/user-event'
 import App from './App'
 
 import {
+  getAccounts,
   getAccountBalance,
   getAccountTransactions,
   getEventMonitoring,
@@ -45,7 +46,8 @@ const EVENT_ID_3 =
 // ============================================
 
 vi.mock('./services/api', () => ({
-  getAccountBalance: vi.fn(),
+  getAccounts: vi.fn(),
+    getAccountBalance: vi.fn(),
   getAccountTransactions: vi.fn(),
   createTransfer: vi.fn(),
   assessRisk: vi.fn(),
@@ -135,6 +137,10 @@ const emptyMonitoringData: EventMonitoringResponse = {
 beforeEach(() => {
 
   vi.resetAllMocks()
+  vi.mocked(getAccounts).mockResolvedValue([
+    { id: ALICE_ID, name: 'Primary', currency: 'TND', account_type: 'CUSTOMER', user_id: null, created_at: '' },
+    { id: 'b72238cf-a238-4fac-81a1-6421f192f7c7', name: 'Savings', currency: 'TND', account_type: 'CUSTOMER', user_id: null, created_at: '' },
+  ])
 
   sessionStorage.clear()
 

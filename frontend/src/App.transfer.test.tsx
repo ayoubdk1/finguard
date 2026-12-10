@@ -18,6 +18,7 @@ import App from './App'
 
 import {
   createTransfer,
+  getAccounts,
   getAccountBalance,
   getAccountTransactions,
 } from './services/api'
@@ -27,7 +28,8 @@ import {
 // ============================================
 
 vi.mock('./services/api', () => ({
-  getAccountBalance: vi.fn(),
+  getAccounts: vi.fn(),
+    getAccountBalance: vi.fn(),
   getAccountTransactions: vi.fn(),
   createTransfer: vi.fn(),
   assessRisk: vi.fn(),
@@ -48,6 +50,10 @@ beforeEach(() => {
   sessionStorage.clear()
 
   vi.clearAllMocks()
+        vi.mocked(getAccounts).mockResolvedValue([
+            { id: ALICE_ID, name: 'Primary', currency: 'TND', account_type: 'CUSTOMER', user_id: null, created_at: '' },
+            { id: BOB_ID, name: 'Savings', currency: 'TND', account_type: 'CUSTOMER', user_id: null, created_at: '' },
+        ])
 
   vi.stubGlobal('crypto', {
     randomUUID: () =>
@@ -81,7 +87,7 @@ async function openTransferForm() {
   render(<App />)
 
   // Wait until balances have loaded
-  await screen.findByText(/Live balance — Alice and Bob/i)
+  await screen.findByText(/Live balance across your accounts/i)
 
   await user.click(
     screen.getByRole('button', {
@@ -135,30 +141,12 @@ describe('FinGuard Transfer Form', () => {
 
   // TEST 3 — SAME ACCOUNT
 
-  it('rejects transfers between the same account', async () => {
-    const user = await openTransferForm()
+  it('excludes the source account from destination options', async () => {
+    await openTransferForm()
 
-    await user.selectOptions(
-      screen.getByLabelText(/To Account/i),
-      ALICE_ID
-    )
-
-    await user.type(
-      screen.getByLabelText(/Amount \(cents\)/i),
-      '100'
-    )
-
-    await user.click(
-      screen.getByRole('button', {
-        name: /Review Transfer/i,
-      })
-    )
-
-    expect(
-      screen.getByRole('alert')
-    ).toHaveTextContent(/different accounts/i)
-
-    expect(createTransfer).not.toHaveBeenCalled()
+    const toSelect = screen.getByLabelText(/To Account/i)
+    expect(toSelect.querySelector(`option[value="${ALICE_ID}"]`)).toBeNull()
+    expect(toSelect.querySelector(`option[value="${BOB_ID}"]`)).not.toBeNull()
   })
 
   // TEST 4 — INSUFFICIENT FUNDS
