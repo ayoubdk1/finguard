@@ -40,18 +40,6 @@ import {
 import './App.css'
 
 // ============================================
-// ACCOUNT IDS
-// ============================================
-
-const ALICE_ACCOUNT_ID = '007c9f83-03db-48fd-bdae-9024fea8f52a'
-const BOB_ACCOUNT_ID = 'b72238cf-a238-4fac-81a1-6421f192f7c7'
-
-const FALLBACK_DEMO_ACCOUNTS = [
-  { id: ALICE_ACCOUNT_ID, name: 'Alice', currency: 'TND', type: 'CUSTOMER' },
-  { id: BOB_ACCOUNT_ID, name: 'Bob', currency: 'TND', type: 'CUSTOMER' },
-]
-
-// ============================================
 // CRISP VECTOR SVG ICONS (LUCIDE / HEROICONS)
 // ============================================
 
@@ -279,8 +267,8 @@ function hasAuthEndpoint(): boolean {
 
   const [showTransferModal, setShowTransferModal] = useState(false)
   const [isTransferReview, setIsTransferReview] = useState(false)
-  const [transferFrom, setTransferFrom] = useState(ALICE_ACCOUNT_ID)
-  const [transferTo, setTransferTo] = useState(BOB_ACCOUNT_ID)
+  const [transferFrom, setTransferFrom] = useState('')
+  const [transferTo, setTransferTo] = useState('')
   const [transferToMode, setTransferToMode] = useState<'own' | 'iban'>('own')
   const [transferToIban, setTransferToIban] = useState('')
   const [modalBeneficiaries, setModalBeneficiaries] = useState<Array<{ id: string; name: string; account_number: string }>>([])
@@ -306,15 +294,13 @@ function hasAuthEndpoint(): boolean {
 
   const [allMovements, setAllMovements] = useState<AccountMovement[]>([])
 
-  const [movementFilter, setMovementFilter] = useState<
-    'all' | 'alice' | 'bob'
-  >('all')
+  const [movementFilter, setMovementFilter] = useState<string>('all')
 
   const [movementsLoading, setMovementsLoading] = useState(true)
   const [movementsError, setMovementsError] = useState('')
 
   const [movementsRefreshKey, setMovementsRefreshKey] = useState(0)
-  const [accounts, setAccounts] = useState(FALLBACK_DEMO_ACCOUNTS)
+  const [accounts, setAccounts] = useState<Array<{ id: string; name: string; currency: string; type: string; account_number?: string | null }>>([])
   const [notifications, setNotifications] = useState<apiClient.NotificationItem[]>([])
 
   useEffect(() => {
@@ -352,6 +338,14 @@ function hasAuthEndpoint(): boolean {
         if (!cancelled && Array.isArray(list)) {
           const mapped = list.map((a) => ({ id: a.id, name: a.name, currency: a.currency, type: a.account_type, account_number: a.account_number ?? null }))
           setAccounts(mapped)
+          if (mapped.length > 0) {
+            setTransferFrom((prev) => (prev && mapped.some((a) => a.id === prev) ? prev : mapped[0].id))
+            setTransferTo((prev) => {
+              const fromId = mapped[0].id
+              if (prev && prev !== fromId && mapped.some((a) => a.id === prev)) return prev
+              return mapped.find((a) => a.id !== fromId)?.id ?? ''
+            })
+          }
         }
       } catch {
         // Keep existing state on transient error
@@ -416,7 +410,7 @@ function hasAuthEndpoint(): boolean {
 
       try {
         const response = await getAccountTransactions(
-          accounts[0]?.id ?? ALICE_ACCOUNT_ID
+          accounts[0].id
         )
 
         if (!cancelled) {
@@ -499,8 +493,7 @@ function hasAuthEndpoint(): boolean {
 
   const visibleMovements = allMovements.filter((tx) => {
     if (movementFilter === 'all') return true
-    if (movementFilter === 'alice') return tx.accountId === (accounts[0]?.id ?? ALICE_ACCOUNT_ID)
-    return tx.accountId === (accounts[1]?.id ?? BOB_ACCOUNT_ID)
+    return tx.accountId === movementFilter
   })
 
   // ============================================
@@ -508,11 +501,9 @@ function hasAuthEndpoint(): boolean {
   // ============================================
 
   function getAccountName(accountId: string) {
-    if (accountId === ALICE_ACCOUNT_ID) {
-      return 'Alice — TND'
-    }
-    if (accountId === BOB_ACCOUNT_ID) {
-      return 'Bob — TND'
+    const acct = accounts.find((a) => a.id === accountId)
+    if (acct) {
+      return `${acct.name} — ${acct.currency}`
     }
     return accountId
   }
@@ -522,11 +513,11 @@ function hasAuthEndpoint(): boolean {
     const saved = pendingTransfer ?? readPendingTransfer()
 
     setTransferFrom(
-      saved?.payload.source_account_id ?? accounts[0]?.id ?? ALICE_ACCOUNT_ID
+      saved?.payload.source_account_id ?? accounts[0].id
     )
 
     setTransferTo(
-      saved?.payload.destination_account_id ?? accounts[1]?.id ?? accounts[0]?.id ?? BOB_ACCOUNT_ID
+      saved?.payload.destination_account_id ?? accounts.find((a) => a.id !== (saved?.payload.source_account_id ?? accounts[0]?.id))?.id ?? ''
     )
 
     setTransferAmount(
@@ -659,7 +650,7 @@ function hasAuthEndpoint(): boolean {
           },
         }
 
-        // Save BEFORE sending to FastAPI
+        // Save BEFORE sending to API
         window.sessionStorage.setItem(
           PENDING_TRANSFER_STORAGE,
           JSON.stringify(attempt)
@@ -721,7 +712,7 @@ function hasAuthEndpoint(): boolean {
 
       setBalanceError('')
 
-      // 4. Refresh balances from PostgreSQL
+      // 4. Refresh account balances
       try {
         const updatedBalances = await Promise.all(accounts.map((a) => getAccountBalance(a.id)))
 
@@ -736,7 +727,7 @@ function hasAuthEndpoint(): boolean {
 
       try {
         const history = await getAccountTransactions(
-          ALICE_ACCOUNT_ID
+          accounts[0]?.id ?? ''
         )
 
         setTransactions(history.transactions)
@@ -904,7 +895,7 @@ function hasAuthEndpoint(): boolean {
     // Reload balances and dashboard transactions
     setOverviewRefreshKey((current) => current + 1)
 
-    // Reload Alice and Bob's transaction movements
+    // Reload account transaction movements
     setMovementsRefreshKey((current) => current + 1)
 
     // Reload event monitoring information
@@ -1265,10 +1256,10 @@ function hasAuthEndpoint(): boolean {
 
                 <p>
                   {balanceError
-                    ? 'Could not load balances from FastAPI'
+                    ? 'Could not load account balances'
                     : balances
-                      ? 'Live balance — Alice and Bob'
-                      : 'Connecting to PostgreSQL...'}
+                      ? 'Live balance across your accounts'
+                      : 'Loading account balances...'}
                 </p>
               </div>
 
@@ -1282,9 +1273,9 @@ function hasAuthEndpoint(): boolean {
                   </span>
                 </div>
 
-                <h2>2</h2>
+                <h2>{accounts.length}</h2>
 
-                <p>Selected customer accounts</p>
+                <p>Active accounts</p>
               </div>
 
               {/* RECENT TRANSACTIONS */}
@@ -1308,7 +1299,7 @@ function hasAuthEndpoint(): boolean {
                 <p>
                   {historyError
                     ? 'Transaction history unavailable'
-                    : "Alice's account activity"}
+                    : accounts[0] ? `${accounts[0].name} account activity` : 'Account activity'}
                 </p>
               </div>
 
@@ -1342,7 +1333,7 @@ function hasAuthEndpoint(): boolean {
                   <div>
                     <h3>Recent Transactions</h3>
 
-                    <p>Live transaction history — Alice&apos;s account</p>
+                    <p>{accounts[0] ? `Live transaction history — ${accounts[0].name}` : 'Live transaction history'}</p>
                   </div>
 
                   <span className="panel-tag">
@@ -1469,8 +1460,8 @@ function hasAuthEndpoint(): boolean {
                   </div>
                 </div>
 
-                {/* SYSTEM ARCHITECTURE */}
-
+                {/* SYSTEM ARCHITECTURE (Admin only) */}
+                {currentUser?.role === 'ADMIN' && (
                 <div className="panel">
                   <div className="panel-header">
                     <div>
@@ -1499,6 +1490,7 @@ function hasAuthEndpoint(): boolean {
                     monitoring is coming next.
                   </p>
                 </div>
+                )}
               </div>
             </section>
           </>
@@ -1549,7 +1541,7 @@ function hasAuthEndpoint(): boolean {
             <div className="transactions-page-header">
               <div>
                 <h2>Transaction History</h2>
-                <p>Financial movements retrieved from PostgreSQL.</p>
+                <p>Your account movements and transaction history.</p>
               </div>
 
               <span className="panel-tag">
@@ -1568,20 +1560,19 @@ function hasAuthEndpoint(): boolean {
               role="group"
               aria-label="Filter transactions by account"
             >
-              {(['all', 'alice', 'bob'] as const).map((filter) => (
+              {[
+                { id: 'all', label: 'All Accounts' },
+                ...accounts.map((a) => ({ id: a.id, label: a.name })),
+              ].map((filter) => (
                 <button
-                  key={filter}
+                  key={filter.id}
                   type="button"
                   className={`filter-button ${
-                    movementFilter === filter ? 'selected' : ''
+                    movementFilter === filter.id ? 'selected' : ''
                   }`}
-                  onClick={() => setMovementFilter(filter)}
+                  onClick={() => setMovementFilter(filter.id)}
                 >
-                  {filter === 'all'
-                    ? 'All Accounts'
-                    : filter === 'alice'
-                      ? 'Alice'
-                      : 'Bob'}
+                  {filter.label}
                 </button>
               ))}
             </div>
@@ -1603,9 +1594,7 @@ function hasAuthEndpoint(): boolean {
                 <h2>
                   {movementFilter === 'all'
                     ? 'All'
-                    : movementFilter === 'alice'
-                      ? 'Alice'
-                      : 'Bob'}
+                    : (accounts.find((a) => a.id === movementFilter)?.name ?? movementFilter)}
                 </h2>
               </div>
             </div>
@@ -1711,7 +1700,7 @@ function hasAuthEndpoint(): boolean {
             </div>
 
             <p className="transaction-note">
-              Transfers between Alice and Bob appear as two account
+              Transfers between your accounts appear as two account
               movements: one debit and one credit.
             </p>
           </section>
@@ -1744,7 +1733,7 @@ function hasAuthEndpoint(): boolean {
                 </p>
               </div>
 
-              <span className="panel-tag">FASTAPI + ML</span>
+              <span className="panel-tag">RISK ENGINE</span>
             </div>
 
             <div className="risk-grid">
@@ -2126,7 +2115,7 @@ function hasAuthEndpoint(): boolean {
                     }
                   }}
                 >
-                  {accounts.map((acct) => {
+                  {accounts.filter((acct) => acct.id !== transferFrom).map((acct) => {
                     const bal = balances?.find((b) => b.account_id === acct.id)
                     const balLabel = bal ? ` (${formatMinorAmount(bal.balance_cents, acct.currency)})` : ''
                     return (
@@ -2191,7 +2180,7 @@ function hasAuthEndpoint(): boolean {
                     setTransferTo(event.target.value)
                   }
                 >
-                  {accounts.map((acct) => {
+                  {accounts.filter((acct) => acct.id !== transferFrom).map((acct) => {
                     const bal = balances?.find((b) => b.account_id === acct.id)
                     const balLabel = bal ? ` (${formatMinorAmount(bal.balance_cents, acct.currency)})` : ''
                     return (
@@ -2237,7 +2226,7 @@ function hasAuthEndpoint(): boolean {
 
                 <textarea
                   id="transfer-description"
-                  placeholder="Example: Payment to Bob"
+                  placeholder="Example: Monthly savings transfer"
                   value={transferDescription}
                   onChange={(event) =>
                     setTransferDescription(event.target.value)

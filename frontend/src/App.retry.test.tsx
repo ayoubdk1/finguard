@@ -17,6 +17,7 @@ import App from './App'
 
 import {
   createTransfer,
+  getAccounts,
   getAccountBalance,
   getAccountTransactions,
 } from './services/api'
@@ -41,7 +42,8 @@ const TEST_KEY =
 // ============================================
 
 vi.mock('./services/api', () => ({
-  getAccountBalance: vi.fn(),
+  getAccounts: vi.fn(),
+    getAccountBalance: vi.fn(),
   getAccountTransactions: vi.fn(),
   createTransfer: vi.fn(),
   assessRisk: vi.fn(),
@@ -69,6 +71,10 @@ const successfulTransfer = {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.mocked(getAccounts).mockResolvedValue([
+    { id: ALICE_ID, name: 'Primary', currency: 'TND', account_type: 'CUSTOMER', user_id: null, created_at: '' },
+    { id: BOB_ID, name: 'Savings', currency: 'TND', account_type: 'CUSTOMER', user_id: null, created_at: '' },
+  ])
 
   sessionStorage.clear()
 
@@ -107,7 +113,7 @@ async function prepareTransfer(
 
   // Wait for balances to load
   await screen.findByText(
-    /Live balance — Alice and Bob/i
+    /Live balance across your accounts/i
   )
 
   // Open transfer modal
@@ -266,7 +272,7 @@ describe('FinGuard Safe Transfer Retries', () => {
     render(<App />)
 
     await screen.findByText(
-      /Live balance — Alice and Bob/i
+      /Live balance across your accounts/i
     )
 
     // Open transfer modal again

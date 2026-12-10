@@ -5,12 +5,14 @@ import userEvent from '@testing-library/user-event'
 import App from './App'
 
 import {
-    getAccountBalance,
+    getAccounts,
+  getAccountBalance,
     getAccountTransactions,
 } from './services/api'
 
 // Mock FastAPI functions
 vi.mock('./services/api', () => ({
+    getAccounts: vi.fn(),
     getAccountBalance: vi.fn(),
     getAccountTransactions: vi.fn(),
     createTransfer: vi.fn(),
@@ -24,6 +26,10 @@ describe('FinGuard Dashboard', () => {
 
     beforeEach(() => {
         vi.clearAllMocks()
+        vi.mocked(getAccounts).mockResolvedValue([
+            { id: ALICE_ID, name: 'Primary', currency: 'TND', account_type: 'CUSTOMER', user_id: null, created_at: '' },
+            { id: 'b72238cf-a238-4fac-81a1-6421f192f7c7', name: 'Savings', currency: 'TND', account_type: 'CUSTOMER', user_id: null, created_at: '' },
+        ])
 
         // Provide a predictable UUID for the transfer form
         vi.stubGlobal('crypto', {
@@ -51,9 +57,7 @@ describe('FinGuard Dashboard', () => {
             await screen.findByText(/5\.000/)
         ).toBeInTheDocument()
 
-        expect(
-            getAccountBalance
-        ).toHaveBeenCalledTimes(2)
+        expect(getAccountBalance).toHaveBeenCalledTimes(2)
     })
 
     it('navigates to the Accounts page', async () => {
