@@ -74,4 +74,20 @@ describe('FinGuard Dashboard', () => {
         ).toBeInTheDocument()
     })
 
+
+    it('shows empty state when user has no accounts', async () => {
+        vi.mocked(getAccounts).mockResolvedValueOnce([])
+        render(<App />)
+
+        expect(await screen.findByText(/No accounts found/i)).toBeInTheDocument()
+        expect(getAccountBalance).not.toHaveBeenCalled()
+    })
+
+    it('shows explicit error when loading accounts fails', async () => {
+        vi.mocked(getAccounts).mockRejectedValueOnce(new Error('Accounts service unavailable'))
+        render(<App />)
+
+        expect(await screen.findByText(/Accounts service unavailable/i)).toBeInTheDocument()
+        expect(getAccountBalance).not.toHaveBeenCalled()
+    })
 })
