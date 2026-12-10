@@ -70,7 +70,7 @@ jobs:
       - name: Ledger reconciliation
         run: python scripts/reconcile_ledger.py
       - name: pip-audit
-        run: pip-audit -r requirements.txt -r requirements-auth.txt
+        run: pip-audit -r requirements.lock
 
   frontend-tests:
     runs-on: ubuntu-latest

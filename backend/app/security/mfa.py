@@ -18,7 +18,7 @@ def _to_fernet_key(raw: str) -> bytes:
     try:
         Fernet(raw_bytes)
         return raw_bytes
-    except Exception:
+    except (ValueError, TypeError):
         return base64.urlsafe_b64encode(hashlib.sha256(raw_bytes).digest())
 
 

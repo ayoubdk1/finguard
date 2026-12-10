@@ -55,7 +55,8 @@ def list_fraud_alerts(
                 ts_str, aid_str = raw.split("|", 1)
                 c_ts = datetime.fromisoformat(ts_str)
                 c_id = UUID(aid_str)
-            except Exception as exc:
+            except (ValueError, TypeError) as exc:
+                logger.warning("Invalid pagination cursor: %s", exc)
                 raise HTTPException(status_code=400, detail="Invalid pagination cursor") from exc
             query = query.where(
                 or_(

@@ -1,3 +1,4 @@
+import logging
 import random
 import threading
 import time
@@ -6,6 +7,9 @@ from enum import StrEnum
 from typing import TypeVar
 
 T = TypeVar("T")
+
+
+logger = logging.getLogger(__name__)
 
 
 class CircuitState(StrEnum):
@@ -61,7 +65,8 @@ class CircuitBreaker:
 
         try:
             result = fn(*args, **kwargs)
-        except Exception:
+        except Exception as exc:
+            logger.warning("Circuit breaker %s recorded failure: %s", self.name, exc)
             self._record_failure()
             raise
 
@@ -116,6 +121,7 @@ def retry_with_backoff(
             return fn()
         except Exception as exc:
             last_exc = exc
+            logger.warning("Retry attempt %d/%d failed: %s", attempt, max_attempts, exc)
             if attempt >= max_attempts:
                 break
             delay = calculate_backoff_delay(
