@@ -21,5 +21,6 @@
     "accuracy": 0.9267
   },
   "caveat": "Trained on synthetic data where labels correlate with rule-based thresholds; evaluate on real labeled production data before autonomous blocking.",
-  "model_sha256": "c99ee651444051036c4bb838ad38c9a5bf968014d09b07b241773444585b513b"
+  "model_sha256": "f65498bcdbd821ac6aeaff4f89759081937d4b085b9a2803d6ecd21618fb692d",
+  "sklearn_version": "1.10.0"
 }
