@@ -56,3 +56,64 @@ test('login, transfer, and fraud workflow', async ({ page }) => {
   await page.locator('form button[type="submit"]').click()
   await expect(page.getByText(/APPROVE/i)).toBeVisible()
 })
+
+test('single-flight refresh avoids 401 bursts on reload and redirects to login when refresh fails', async ({ page }) => {
+  let loggedIn = false
+  let refreshCount = 0
+  let refreshShouldFail = false
+  let tokenVersion = 1
+
+  await page.route('**/api/**', async (route) => {
+    const url = route.request().url()
+    if (url.includes('/auth/login')) {
+      loggedIn = true
+      return route.fulfill({ json: { access_token: 'tok-v1', refresh_token: 'ref-v1', token_type: 'bearer' } })
+    }
+    if (url.includes('/auth/refresh')) {
+      refreshCount += 1
+      if (!loggedIn || refreshShouldFail) {
+        return route.fulfill({ status: 401, json: { detail: 'Refresh token expired' } })
+      }
+      tokenVersion += 1
+      return route.fulfill({ json: { access_token: `tok-v${tokenVersion}`, refresh_token: `ref-v${tokenVersion}`, token_type: 'bearer' } })
+    }
+    if (url.includes('/auth/me')) {
+      const auth = route.request().headers()['authorization'] || ''
+      if (!loggedIn || refreshShouldFail || auth === 'Bearer tok-v1') {
+        return route.fulfill({ status: 401, json: { detail: 'Token expired' } })
+      }
+      return route.fulfill({ json: { id: 'u1', email: 'admin@finguard.com', full_name: 'FinGuard Admin', role: 'ADMIN', status: 'ACTIVE', mfa_enabled: false } })
+    }
+    if (url.endsWith('/accounts')) {
+      return route.fulfill({ json: [{ id: 'acc-1', name: 'Primary', currency: 'EUR', account_type: 'CUSTOMER', account_number: 'TN5910006035183598478831', user_id: 'u1', created_at: '2026-01-01T00:00:00Z' }] })
+    }
+    if (url.includes('/balance')) {
+      return route.fulfill({ json: { account_id: 'acc-1', currency: 'EUR', balance_cents: 150000 } })
+    }
+    if (url.includes('/transactions')) {
+      return route.fulfill({ json: { account_id: 'acc-1', transactions: [] } })
+    }
+    if (url.includes('/notifications')) {
+      return route.fulfill({ json: [] })
+    }
+    return route.fulfill({ json: {} })
+  })
+
+  await page.goto('/')
+  await page.fill('#auth-email', 'admin@finguard.com')
+  await page.fill('#auth-password', 'AdminPass123!')
+  await page.locator('form button[type="submit"]').click()
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+
+  // Reload triggers session bootstrap/refresh: must issue at most 1 refresh request
+  refreshCount = 0
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  expect(refreshCount).toBeLessThanOrEqual(1)
+
+  // Now fail refresh and reload -> must return to login screen with session expired message
+  refreshShouldFail = true
+  await page.reload()
+  await expect(page.locator('#auth-email')).toBeVisible()
+  await expect(page.getByText(/session.*expired|expir/i)).toBeVisible()
+})

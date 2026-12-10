@@ -301,6 +301,8 @@ function hasAuthEndpoint(): boolean {
 
   const [movementsRefreshKey, setMovementsRefreshKey] = useState(0)
   const [accounts, setAccounts] = useState<Array<{ id: string; name: string; currency: string; type: string; account_number?: string | null }>>([])
+  const [accountsLoading, setAccountsLoading] = useState(false)
+  const [accountsError, setAccountsError] = useState('')
   const [notifications, setNotifications] = useState<apiClient.NotificationItem[]>([])
 
   useEffect(() => {
@@ -331,9 +333,16 @@ function hasAuthEndpoint(): boolean {
       return
     }
     async function fetchAccounts() {
+      let fn: typeof apiClient.getAccounts | undefined
       try {
-        const fn = apiClient.getAccounts
-        if (typeof fn !== 'function') return
+        fn = apiClient.getAccounts
+      } catch {
+        return
+      }
+      if (typeof fn !== 'function') return
+      setAccountsLoading(true)
+      setAccountsError('')
+      try {
         const list = await fn()
         if (!cancelled && Array.isArray(list)) {
           const mapped = list.map((a) => ({ id: a.id, name: a.name, currency: a.currency, type: a.account_type, account_number: a.account_number ?? null }))
@@ -345,10 +354,22 @@ function hasAuthEndpoint(): boolean {
               if (prev && prev !== fromId && mapped.some((a) => a.id === prev)) return prev
               return mapped.find((a) => a.id !== fromId)?.id ?? ''
             })
+          } else {
+            setTransferFrom('')
+            setTransferTo('')
           }
         }
-      } catch {
-        // Keep existing state on transient error
+      } catch (err) {
+        if (!cancelled) {
+          setAccounts([])
+          setTransferFrom('')
+          setTransferTo('')
+          setAccountsError(err instanceof Error ? err.message : 'Failed to load accounts')
+        }
+      } finally {
+        if (!cancelled) {
+          setAccountsLoading(false)
+        }
       }
     }
     void fetchAccounts()
@@ -1254,12 +1275,18 @@ function hasAuthEndpoint(): boolean {
                   )}
                 </div>
 
-                <p>
-                  {balanceError
-                    ? 'Could not load account balances'
-                    : balances
-                      ? 'Live balance across your accounts'
-                      : 'Loading account balances...'}
+                <p role={accountsError ? 'alert' : undefined}>
+                  {accountsError
+                    ? accountsError
+                    : accountsLoading
+                      ? 'Loading accounts...'
+                      : accounts.length === 0
+                        ? 'No accounts found'
+                        : balanceError
+                          ? 'Could not load account balances'
+                          : balances
+                            ? 'Live balance across your accounts'
+                            : 'Loading account balances...'}
                 </p>
               </div>
 
