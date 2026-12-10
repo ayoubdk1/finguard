@@ -207,7 +207,8 @@ def account_transactions(
                 ts_str, eid_str = raw.split("|", 1)
                 c_ts = datetime.fromisoformat(ts_str)
                 c_id = int(eid_str)
-            except Exception as exc:
+            except (ValueError, TypeError) as exc:
+                logger.warning("Invalid pagination cursor: %s", exc)
                 raise HTTPException(status_code=400, detail="Invalid pagination cursor") from exc
             q = q.where(
                 or_(

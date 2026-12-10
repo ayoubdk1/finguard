@@ -113,6 +113,7 @@ def publish_batch(
                 _deliver()
         except Exception as exc:
             failure = exc
+            logger.warning("Outbox event %s delivery attempt failed: %s", event_id, exc)
 
         fin_now = datetime.now(timezone.utc)
         with session_factory() as db:

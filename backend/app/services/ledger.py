@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
@@ -21,6 +22,8 @@ from app.db.models import (
     Transaction,
     TransactionStatus,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class LedgerError(Exception):
@@ -307,6 +310,7 @@ def post_transaction(
             session.rollback()
         raise LedgerError(str(exc.orig)) from exc
     except Exception:
+        logger.exception("Ledger posting failed")
         if commit:
             session.rollback()
         raise

@@ -19,7 +19,8 @@ def load_model_metadata() -> dict:
     if META_FILE.exists():
         try:
             return json.loads(META_FILE.read_text(encoding="utf-8"))
-        except Exception:
+        except Exception as exc:
+            logger.warning("Failed to load model metadata: %s", exc)
             return {}
     return {}
 
@@ -56,4 +57,5 @@ def predict_ml_risk(amount_cents: int, transfers_last_10min: int, account_age_mi
         contributions = {f: round(float(v), 4) for f, v in zip(FEATURES, imp, strict=True)} if imp is not None and len(imp) == len(FEATURES) else {}
         return {"ml_available": True, "model_version": model_version, "ml_prediction": "FRAUD" if pred == 1 else "NORMAL", "ml_probability": round(prob, 4), "fraud_probability": round(prob, 4), "feature_contributions": contributions}
     except Exception as exc:
+        logger.warning("ML risk prediction failed: %s", exc)
         return {"ml_available": False, "model_version": model_version, "ml_prediction": "UNAVAILABLE", "ml_probability": None, "fraud_probability": None, "feature_contributions": {}, "fallback_reason": str(exc)}

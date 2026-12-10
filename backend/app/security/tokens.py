@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import jwt
+from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -337,16 +338,27 @@ def revoke_all_user_sessions(db: Session, user_id: UUID) -> None:
 _revoked_jtis: dict[str, float] = {}
 
 
+def _redis_revocation_required() -> bool:
+    env = os.getenv("FINGUARD_ENV", "development").lower()
+    return env == "production" or bool(os.getenv("FINGUARD_REDIS_URL", "").strip())
+
+
 def revoke_access_token(jti: str, exp: int | float) -> None:
     ttl = max(1, int(exp - time.time()))
     _revoked_jtis[jti] = time.time() + ttl
-    try:
-        from app.security.rate_limit import _get_redis_client
-        r = _get_redis_client()
-        if r is not None:
+    from app.security.rate_limit import _get_redis_client
+
+    r = _get_redis_client()
+    if r is not None:
+        try:
             r.setex(f"finguard:revoked_jti:{jti}", ttl, "1")
-    except Exception as exc:
-        logger.warning("Redis jti revocation fallback: %s", exc)
+        except Exception as exc:
+            logger.exception("Redis jti revocation failed for jti=%s", jti)
+            if _redis_revocation_required():
+                raise HTTPException(
+                    status_code=503,
+                    detail="Token revocation service unavailable",
+                ) from exc
 
 
 def is_access_token_revoked(jti: str) -> bool:
@@ -356,13 +368,20 @@ def is_access_token_revoked(jti: str) -> bool:
         if exp_ts > now:
             return True
         _revoked_jtis.pop(jti, None)
-    try:
-        from app.security.rate_limit import _get_redis_client
-        r = _get_redis_client()
-        if r is not None and r.get(f"finguard:revoked_jti:{jti}") == "1":
-            return True
-    except Exception as exc:
-        logger.warning("Redis jti revocation fallback: %s", exc)
+    from app.security.rate_limit import _get_redis_client
+
+    r = _get_redis_client()
+    if r is not None:
+        try:
+            if r.get(f"finguard:revoked_jti:{jti}") == "1":
+                return True
+        except Exception as exc:
+            logger.exception("Redis jti revocation check failed for jti=%s", jti)
+            if _redis_revocation_required():
+                raise HTTPException(
+                    status_code=503,
+                    detail="Token revocation service unavailable",
+                ) from exc
     return False
 
 
