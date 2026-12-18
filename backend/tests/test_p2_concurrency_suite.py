@@ -13,17 +13,17 @@ from sqlalchemy.orm import Session
 
 from app.db.models import (
     Account,
+    AccountBalance,
     AccountType,
-    EntryDirection,
     LedgerEntry,
     Transaction,
     TransactionStatus,
     User,
-    UserRole,
 )
 from app.db.session import engine
 from app.main import app
-from app.security.auth import create_access_token, hash_password
+from app.security.passwords import hash_password
+from app.security.tokens import create_access_token
 
 
 def _seed_tnd_accounts(balance_a: int = 100_000, balance_b: int = 0) -> dict:
@@ -32,56 +32,123 @@ def _seed_tnd_accounts(balance_a: int = 100_000, balance_b: int = 0) -> dict:
         user_a = User(
             email=f"conc-a-{run}@test.local",
             full_name="Concurrency A",
-            role=UserRole.ADMIN,
+            role="ADMIN",
             password_hash=hash_password("TestPass123!"),
         )
         user_b = User(
             email=f"conc-b-{run}@test.local",
             full_name="Concurrency B",
-            role=UserRole.CUSTOMER,
+            role="CUSTOMER",
             password_hash=hash_password("TestPass123!"),
         )
         s.add_all([user_a, user_b])
         s.flush()
 
-        funding = Account(name=f"Funding-{run}", account_type=AccountType.SYSTEM_FUNDING, currency="TND")
-        acc_a = Account(user_id=user_a.id, name=f"AccA-{run}", account_type=AccountType.CUSTOMER, currency="TND")
-        acc_b = Account(user_id=user_b.id, name=f"AccB-{run}", account_type=AccountType.CUSTOMER, currency="TND")
-        s.add_all([funding, acc_a, acc_b])
+        funding = s.scalar(
+            select(Account).where(
+                Account.account_type == AccountType.SYSTEM,
+                Account.name == "SYSTEM_FUNDING",
+                Account.currency == "TND",
+            )
+        )
+        if funding is None:
+            funding = Account(
+                name="SYSTEM_FUNDING",
+                account_type=AccountType.SYSTEM,
+                currency="TND",
+            )
+            s.add(funding)
+            s.flush()
+
+        acc_a = Account(
+            user_id=user_a.id,
+            name=f"AccA-{run}",
+            account_type=AccountType.CUSTOMER,
+            currency="TND",
+        )
+        acc_b = Account(
+            user_id=user_b.id,
+            name=f"AccB-{run}",
+            account_type=AccountType.CUSTOMER,
+            currency="TND",
+        )
+        s.add_all([acc_a, acc_b])
         s.flush()
 
         for target_acc, amount in ((acc_a, balance_a), (acc_b, balance_b)):
             if amount <= 0:
                 continue
-            tx = Transaction(idempotency_key=f"seed-{run}-{target_acc.id}", status=TransactionStatus.COMPLETED, currency="TND", amount_cents=amount)
+            tx = Transaction(
+                idempotency_key=f"seed-{run}-{target_acc.id}",
+                status=TransactionStatus.POSTED,
+            )
             s.add(tx)
             s.flush()
-            s.add_all([
-                LedgerEntry(transaction_id=tx.id, account_id=funding.id, direction=EntryDirection.DEBIT, amount_cents=amount, currency="TND"),
-                LedgerEntry(transaction_id=tx.id, account_id=target_acc.id, direction=EntryDirection.CREDIT, amount_cents=amount, currency="TND"),
-            ])
+            s.add_all(
+                [
+                    LedgerEntry(
+                        transaction_id=tx.id,
+                        account_id=funding.id,
+                        amount=-amount,
+                    ),
+                    LedgerEntry(
+                        transaction_id=tx.id,
+                        account_id=target_acc.id,
+                        amount=amount,
+                    ),
+                ]
+            )
+            bal_row = s.get(AccountBalance, target_acc.id)
+            if bal_row is None:
+                s.add(AccountBalance(account_id=target_acc.id, balance=amount))
+            else:
+                bal_row.balance += amount
         s.commit()
-        token = create_access_token(user_id=user_a.id, email=user_a.email, role=user_a.role.value)
-        return {"user_a_id": user_a.id, "user_b_id": user_b.id, "funding_id": funding.id, "acc_a_id": acc_a.id, "acc_b_id": acc_b.id, "token": token}
+        token = create_access_token(user_id=user_a.id)
+        return {
+            "user_a_id": user_a.id,
+            "user_b_id": user_b.id,
+            "acc_a_id": acc_a.id,
+            "acc_b_id": acc_b.id,
+            "token": token,
+        }
 
 
 def _cleanup_seed(ids: dict) -> None:
-    acc_ids = [ids["funding_id"], ids["acc_a_id"], ids["acc_b_id"]]
+    acc_ids = [ids["acc_a_id"], ids["acc_b_id"]]
     with Session(engine) as s:
-        tx_ids = list(s.scalars(select(LedgerEntry.transaction_id).where(LedgerEntry.account_id.in_(acc_ids)).distinct()))
+        tx_ids = list(
+            s.scalars(
+                select(LedgerEntry.transaction_id)
+                .where(LedgerEntry.account_id.in_(acc_ids))
+                .distinct()
+            )
+        )
         if tx_ids:
-            s.query(LedgerEntry).filter(LedgerEntry.transaction_id.in_(tx_ids)).delete(synchronize_session=False)
-            s.query(Transaction).filter(Transaction.id.in_(tx_ids)).delete(synchronize_session=False)
+            s.query(LedgerEntry).filter(LedgerEntry.transaction_id.in_(tx_ids)).delete(
+                synchronize_session=False
+            )
+            s.query(Transaction).filter(Transaction.id.in_(tx_ids)).delete(
+                synchronize_session=False
+            )
+        s.query(AccountBalance).filter(AccountBalance.account_id.in_(acc_ids)).delete(
+            synchronize_session=False
+        )
         s.query(Account).filter(Account.id.in_(acc_ids)).delete(synchronize_session=False)
-        s.query(User).filter(User.id.in_([ids["user_a_id"], ids["user_b_id"]])).delete(synchronize_session=False)
+        s.query(User).filter(User.id.in_([ids["user_a_id"], ids["user_b_id"]])).delete(
+            synchronize_session=False
+        )
         s.commit()
 
 
 def _get_balance(account_id) -> int:
     with Session(engine) as s:
-        credits = s.scalar(select(func.coalesce(func.sum(LedgerEntry.amount_cents), 0)).where(LedgerEntry.account_id == account_id, LedgerEntry.direction == EntryDirection.CREDIT))
-        debits = s.scalar(select(func.coalesce(func.sum(LedgerEntry.amount_cents), 0)).where(LedgerEntry.account_id == account_id, LedgerEntry.direction == EntryDirection.DEBIT))
-        return int(credits) - int(debits)
+        total = s.scalar(
+            select(func.coalesce(func.sum(LedgerEntry.amount), 0)).where(
+                LedgerEntry.account_id == account_id
+            )
+        )
+        return int(total or 0)
 
 
 @pytest.mark.concurrency
@@ -96,8 +163,17 @@ def test_concurrent_transfers_100_tnd_vs_two_80_tnd():
                 barrier.wait(timeout=10)
                 return client.post(
                     "/transfers",
-                    json={"source_account_id": str(ids["acc_a_id"]), "destination_account_id": str(ids["acc_b_id"]), "amount_cents": 80_000, "currency": "TND", "description": f"conc-{idx}"},
-                    headers={"Authorization": f"Bearer {ids['token']}", "Idempotency-Key": f"conc-80-{uuid.uuid4()}"},
+                    json={
+                        "source_account_id": str(ids["acc_a_id"]),
+                        "destination_account_id": str(ids["acc_b_id"]),
+                        "amount_cents": 80_000,
+                        "currency": "TND",
+                        "description": f"conc-{idx}",
+                    },
+                    headers={
+                        "Authorization": f"Bearer {ids['token']}",
+                        "Idempotency-Key": f"conc-80-{uuid.uuid4()}",
+                    },
                 )
 
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -125,8 +201,17 @@ def test_concurrent_idempotency_key_race():
                 barrier.wait(timeout=10)
                 return client.post(
                     "/transfers",
-                    json={"source_account_id": str(ids["acc_a_id"]), "destination_account_id": str(ids["acc_b_id"]), "amount_cents": 25_000, "currency": "TND", "description": "idempotency-race"},
-                    headers={"Authorization": f"Bearer {ids['token']}", "Idempotency-Key": shared_key},
+                    json={
+                        "source_account_id": str(ids["acc_a_id"]),
+                        "destination_account_id": str(ids["acc_b_id"]),
+                        "amount_cents": 25_000,
+                        "currency": "TND",
+                        "description": "idempotency-race",
+                    },
+                    headers={
+                        "Authorization": f"Bearer {ids['token']}",
+                        "Idempotency-Key": shared_key,
+                    },
                 )
 
         with ThreadPoolExecutor(max_workers=5) as pool:
@@ -148,8 +233,17 @@ def test_concurrent_refund_race_prevents_double_refund():
         with TestClient(app) as client:
             tr = client.post(
                 "/transfers",
-                json={"source_account_id": str(ids["acc_a_id"]), "destination_account_id": str(ids["acc_b_id"]), "amount_cents": 40_000, "currency": "TND", "description": "to-refund"},
-                headers={"Authorization": f"Bearer {ids['token']}", "Idempotency-Key": f"orig-{uuid.uuid4()}"},
+                json={
+                    "source_account_id": str(ids["acc_a_id"]),
+                    "destination_account_id": str(ids["acc_b_id"]),
+                    "amount_cents": 40_000,
+                    "currency": "TND",
+                    "description": "to-refund",
+                },
+                headers={
+                    "Authorization": f"Bearer {ids['token']}",
+                    "Idempotency-Key": f"orig-{uuid.uuid4()}",
+                },
             )
             assert tr.status_code == 201, tr.text
             transfer_id = tr.json()["transaction_id"]
@@ -161,7 +255,10 @@ def test_concurrent_refund_race_prevents_double_refund():
                 barrier.wait(timeout=10)
                 return client.post(
                     f"/transfers/{transfer_id}/refund",
-                    headers={"Authorization": f"Bearer {ids['token']}", "Idempotency-Key": f"ref-{uuid.uuid4()}"},
+                    headers={
+                        "Authorization": f"Bearer {ids['token']}",
+                        "Idempotency-Key": f"ref-{uuid.uuid4()}",
+                    },
                 )
 
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -188,8 +285,17 @@ def test_concurrent_bidirectional_transfers_conserve_funds():
                 barrier.wait(timeout=10)
                 return client.post(
                     "/transfers",
-                    json={"source_account_id": str(src), "destination_account_id": str(dst), "amount_cents": amt, "currency": "TND", "description": label},
-                    headers={"Authorization": f"Bearer {ids['token']}", "Idempotency-Key": f"{label}-{uuid.uuid4()}"},
+                    json={
+                        "source_account_id": str(src),
+                        "destination_account_id": str(dst),
+                        "amount_cents": amt,
+                        "currency": "TND",
+                        "description": label,
+                    },
+                    headers={
+                        "Authorization": f"Bearer {ids['token']}",
+                        "Idempotency-Key": f"{label}-{uuid.uuid4()}",
+                    },
                 )
 
         with ThreadPoolExecutor(max_workers=2) as pool:

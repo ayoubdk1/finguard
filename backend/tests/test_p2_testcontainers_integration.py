@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -87,7 +88,7 @@ def test_testcontainers_redis_token_revocation_and_rate_limit(monkeypatch):
 
         jti = f"tc-jti-{uuid.uuid4()}"
         assert tokens.is_access_token_revoked(jti) is False
-        tokens.revoke_access_token(jti, ttl_seconds=60)
+        tokens.revoke_access_token(jti, exp=time.time() + 60)
         assert tokens.is_access_token_revoked(jti) is True
 
         client = rate_limit._get_redis_client()
