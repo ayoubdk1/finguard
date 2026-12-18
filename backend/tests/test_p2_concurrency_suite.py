@@ -16,6 +16,7 @@ from app.db.models import (
     AccountBalance,
     AccountType,
     LedgerEntry,
+    OutboxEvent,
     Transaction,
     TransactionStatus,
     User,
@@ -117,6 +118,10 @@ def _seed_tnd_accounts(balance_a: int = 100_000, balance_b: int = 0) -> dict:
 
 
 def _cleanup_seed(ids: dict) -> None:
+    """Clean up outbox rows without violating the ledger_entries_immutable() trigger.
+
+    Each test uses unique UUID-scoped accounts with balanced double-entry ledger rows.
+    """
     acc_ids = [ids["acc_a_id"], ids["acc_b_id"]]
     with Session(engine) as s:
         tx_ids = list(
@@ -127,21 +132,10 @@ def _cleanup_seed(ids: dict) -> None:
             )
         )
         if tx_ids:
-            s.query(LedgerEntry).filter(LedgerEntry.transaction_id.in_(tx_ids)).delete(
+            s.query(OutboxEvent).filter(OutboxEvent.transaction_id.in_(tx_ids)).delete(
                 synchronize_session=False
             )
-            s.query(Transaction).filter(Transaction.id.in_(tx_ids)).delete(
-                synchronize_session=False
-            )
-        s.query(AccountBalance).filter(AccountBalance.account_id.in_(acc_ids)).delete(
-            synchronize_session=False
-        )
-        s.query(Account).filter(Account.id.in_(acc_ids)).delete(synchronize_session=False)
-        s.query(User).filter(User.id.in_([ids["user_a_id"], ids["user_b_id"]])).delete(
-            synchronize_session=False
-        )
         s.commit()
-
 
 def _get_balance(account_id) -> int:
     with Session(engine) as s:
