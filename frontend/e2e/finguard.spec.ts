@@ -117,3 +117,130 @@ test('single-flight refresh avoids 401 bursts on reload and redirects to login w
   await expect(page.locator('#auth-email')).toBeVisible()
   await expect(page.getByText(/session.*expired|expir/i)).toBeVisible()
 })
+
+test('invalid credentials and logout workflow', async ({ page }) => {
+  let loggedIn = false
+  await page.route('**/api/**', async (route) => {
+    const url = route.request().url()
+    if (url.includes('/auth/login')) {
+      const body = route.request().postDataJSON() as { password?: string }
+      if (body?.password !== 'AdminPass123!') {
+        return route.fulfill({ status: 401, json: { detail: 'Invalid email or password' } })
+      }
+      loggedIn = true
+      return route.fulfill({ json: { access_token: 'tok', refresh_token: 'ref', token_type: 'bearer' } })
+    }
+    if (url.includes('/auth/logout')) {
+      loggedIn = false
+      return route.fulfill({ status: 204, body: '' })
+    }
+    if (url.includes('/auth/me')) {
+      return loggedIn
+        ? route.fulfill({ json: { id: 'u1', email: 'admin@finguard.com', full_name: 'FinGuard Admin', role: 'ADMIN', status: 'ACTIVE', mfa_enabled: false } })
+        : route.fulfill({ status: 401, json: { detail: 'Unauthorized' } })
+    }
+    if (url.endsWith('/accounts')) {
+      return route.fulfill({ json: [{ id: 'acc-1', name: 'Primary', currency: 'TND', account_type: 'CUSTOMER', user_id: 'u1', created_at: '2026-01-01T00:00:00Z' }] })
+    }
+    if (url.includes('/balance')) {
+      return route.fulfill({ json: { account_id: 'acc-1', currency: 'TND', balance_cents: 100000 } })
+    }
+    if (url.includes('/transactions')) {
+      return route.fulfill({ json: { account_id: 'acc-1', transactions: [] } })
+    }
+    return route.fulfill({ json: {} })
+  })
+
+  await page.goto('/')
+  await page.fill('#auth-email', 'admin@finguard.com')
+  await page.fill('#auth-password', 'WrongPass!')
+  await page.locator('form button[type="submit"]').click()
+  await expect(page.getByText(/invalid email or password/i)).toBeVisible()
+
+  await page.fill('#auth-password', 'AdminPass123!')
+  await page.locator('form button[type="submit"]').click()
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+
+  await page.locator('.sidebar-logout-btn').click()
+  await expect(page.locator('#auth-email')).toBeVisible()
+})
+
+test('transfer rejection displays backend error without completing', async ({ page }) => {
+  let loggedIn = false
+  await page.route('**/api/**', async (route) => {
+    const url = route.request().url()
+    if (url.includes('/auth/login')) {
+      loggedIn = true
+      return route.fulfill({ json: { access_token: 'tok', refresh_token: 'ref', token_type: 'bearer' } })
+    }
+    if (url.includes('/auth/me')) {
+      return loggedIn
+        ? route.fulfill({ json: { id: 'u1', email: 'admin@finguard.com', full_name: 'FinGuard Admin', role: 'ADMIN', status: 'ACTIVE', mfa_enabled: false } })
+        : route.fulfill({ status: 401, json: { detail: 'Unauthorized' } })
+    }
+    if (url.endsWith('/accounts')) {
+      return route.fulfill({
+        json: [
+          { id: 'acc-1', name: 'Main', account_type: 'CUSTOMER', currency: 'TND', user_id: 'u1', created_at: '2026-01-01T00:00:00Z' },
+          { id: 'acc-2', name: 'Savings', account_type: 'CUSTOMER', currency: 'TND', user_id: 'u1', created_at: '2026-01-01T00:00:00Z' },
+        ],
+      })
+    }
+    if (url.includes('/balance')) {
+      return route.fulfill({ json: { account_id: 'acc-1', balance_cents: 100000, currency: 'TND' } })
+    }
+    if (url.includes('/transactions')) {
+      return route.fulfill({ json: { account_id: 'acc-1', transactions: [] } })
+    }
+    if (url.includes('/transfers')) {
+      return route.fulfill({ status: 400, json: { detail: 'Insufficient funds for transfer' } })
+    }
+    return route.fulfill({ json: {} })
+  })
+
+  await page.goto('/')
+  await page.fill('#auth-email', 'admin@finguard.com')
+  await page.fill('#auth-password', 'AdminPass123!')
+  await page.locator('form button[type="submit"]').click()
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+
+  await page.getByRole('button', { name: /new transfer/i }).click()
+  await page.getByLabel(/amount/i).fill('50')
+  await page.getByRole('button', { name: /review transfer/i }).click()
+  await page.getByRole('button', { name: /confirm transfer/i }).click()
+  await expect(page.getByText(/insufficient funds/i)).toBeVisible()
+})
+
+test('customer role hides admin infrastructure and monitoring navigation', async ({ page }) => {
+  let loggedIn = false
+  await page.route('**/api/**', async (route) => {
+    const url = route.request().url()
+    if (url.includes('/auth/login')) {
+      loggedIn = true
+      return route.fulfill({ json: { access_token: 'tok', refresh_token: 'ref', token_type: 'bearer' } })
+    }
+    if (url.includes('/auth/me')) {
+      return loggedIn
+        ? route.fulfill({ json: { id: 'u2', email: 'customer@finguard.com', full_name: 'Customer User', role: 'CUSTOMER', status: 'ACTIVE', mfa_enabled: false } })
+        : route.fulfill({ status: 401, json: { detail: 'Unauthorized' } })
+    }
+    if (url.endsWith('/accounts')) {
+      return route.fulfill({ json: [{ id: 'acc-c1', name: 'Checking', account_type: 'CUSTOMER', currency: 'TND', user_id: 'u2', created_at: '2026-01-01T00:00:00Z' }] })
+    }
+    if (url.includes('/balance')) {
+      return route.fulfill({ json: { account_id: 'acc-c1', balance_cents: 50000, currency: 'TND' } })
+    }
+    if (url.includes('/transactions')) {
+      return route.fulfill({ json: { account_id: 'acc-c1', transactions: [] } })
+    }
+    return route.fulfill({ json: {} })
+  })
+
+  await page.goto('/')
+  await page.fill('#auth-email', 'customer@finguard.com')
+  await page.fill('#auth-password', 'CustomerPass123!')
+  await page.locator('form button[type="submit"]').click()
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'System Architecture' })).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Monitoring' })).toHaveCount(0)
+})

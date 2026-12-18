@@ -20,11 +20,13 @@ from app.core.metrics import (
     render_prometheus_metrics,
 )
 from app.core.problem_details import register_problem_details_handlers as _register_problem_details
+from app.core.tracing import configure_tracing, get_tracer, resolve_trace_context, span_id_ctx, trace_id_ctx
 from app.db.session import SessionLocal, engine  # noqa: F401
 from app.routers import accounts, admin, auth, compliance, fraud, transfers, treasury
 from app.services.risk_assessment import assess_transaction_risk  # noqa: F401
 
 configure_json_logging()
+configure_tracing()
 logger = logging.getLogger("finguard.http")
 
 
@@ -76,16 +78,32 @@ async def observability_and_security_middleware(request: Request, call_next):
     raw_req_id = (request.headers.get("X-Request-ID") or "").strip()
     req_id = raw_req_id if re.fullmatch(r"[A-Za-z0-9._-]{1,64}", raw_req_id) else str(uuid.uuid4())
     request.state.request_id = req_id
+    trace_id, span_id, _flags, traceparent = resolve_trace_context(request.headers.get("traceparent"))
+    request.state.trace_id = trace_id
+    request.state.span_id = span_id
     token = request_id_ctx.set(req_id)
+    trace_token = trace_id_ctx.set(trace_id)
+    span_token = span_id_ctx.set(span_id)
     start_time = time.perf_counter()
 
+    tracer = get_tracer()
     try:
-        response = await call_next(request)
+        with tracer.start_as_current_span(f"{request.method} {request.url.path}") as span:
+            span.set_attribute("http.method", request.method)
+            span.set_attribute("http.target", request.url.path)
+            span.set_attribute("finguard.request_id", req_id)
+            span.set_attribute("finguard.trace_id", trace_id)
+            response = await call_next(request)
+            span.set_attribute("http.status_code", response.status_code)
     finally:
+        span_id_ctx.reset(span_token)
+        trace_id_ctx.reset(trace_token)
         request_id_ctx.reset(token)
 
     duration = max(0.0, time.perf_counter() - start_time)
     response.headers["X-Request-ID"] = req_id
+    response.headers["X-Trace-Id"] = trace_id
+    response.headers["traceparent"] = traceparent
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
