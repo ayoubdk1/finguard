@@ -25,7 +25,7 @@ COPY --chown=10001:10001 alembic.ini ./
 COPY --chown=10001:10001 models ./models
 COPY --chown=10001:10001 scripts ./scripts
 
-USER 10001:10001
+USER appuser
 
 EXPOSE 8000
 
