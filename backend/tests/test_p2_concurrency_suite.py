@@ -176,8 +176,8 @@ def test_concurrent_transfers_100_tnd_vs_two_80_tnd():
             responses = list(pool.map(worker, [1, 2]))
 
         statuses = sorted(r.status_code for r in responses)
-        assert statuses[0] in (400, 409, 422), f"Expected one rejection, got {statuses}"
-        assert statuses[1] == 201, f"Expected one 201, got {statuses}"
+        assert statuses[0] == 201, f"Expected one 201, got {statuses}"
+        assert statuses[1] in (400, 409, 422), f"Expected one rejection, got {statuses}"
         assert _get_balance(ids["acc_a_id"]) == 20_000
         assert _get_balance(ids["acc_b_id"]) == 80_000
     finally:
