@@ -2,6 +2,7 @@ import json
 import logging
 from pathlib import Path
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 from starlette.testclient import TestClient
@@ -123,6 +124,9 @@ def test_outbox_publisher_marks_dead_after_max_attempts():
                             },
                             publish_attempts=0,
                             status=OutboxStatus.PENDING.value,
+                            # Oldest event so the publisher claims it first, even if
+                            # other PENDING rows leaked from earlier tests.
+                            created_at=datetime(2000, 1, 1, tzinfo=timezone.utc),
                         )
                     )
 

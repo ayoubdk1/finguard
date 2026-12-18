@@ -132,7 +132,7 @@ def _cleanup_seed(ids: dict) -> None:
             )
         )
         if tx_ids:
-            s.query(OutboxEvent).filter(OutboxEvent.transaction_id.in_(tx_ids)).delete(
+            s.query(OutboxEvent).filter(OutboxEvent.aggregate_id.in_(tx_ids)).delete(
                 synchronize_session=False
             )
         s.commit()
