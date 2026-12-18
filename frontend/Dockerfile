@@ -9,7 +9,7 @@ COPY . .
 RUN npm run build
 
 
-FROM nginxinc/nginx-unprivileged:stable-alpine AS runtime
+FROM nginxinc/nginx-unprivileged:alpine-slim AS runtime
 
 USER root
 RUN apk upgrade --no-cache
