@@ -1,0 +1,16 @@
+node_modules/
+dist/
+e2e/
+playwright-report/
+test-results/
+src/**/*.test.*
+src/**/*.spec.*
+coverage/
+.env
+.env.*
+*.log
+*.pem
+*.key
+.git/
+Dockerfile*
+*.md
