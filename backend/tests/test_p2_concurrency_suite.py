@@ -90,11 +90,13 @@ def _seed_tnd_accounts(balance_a: int = 100_000, balance_b: int = 0) -> dict:
                         transaction_id=tx.id,
                         account_id=funding.id,
                         amount=-amount,
+                        currency="TND",
                     ),
                     LedgerEntry(
                         transaction_id=tx.id,
                         account_id=target_acc.id,
                         amount=amount,
+                        currency="TND",
                     ),
                 ]
             )

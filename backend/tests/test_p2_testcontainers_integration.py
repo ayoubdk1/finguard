@@ -55,7 +55,7 @@ def test_testcontainers_postgres_alembic_and_rollback():
                     conn.execute(
                         text(
                             "INSERT INTO accounts (id, name, account_type, currency, status) "
-                            "VALUES (:id, 'RolledBack', 'CUSTOMER', 'TND', 'ACTIVE')"
+                            "VALUES (:id, 'RolledBack', 'SYSTEM', 'TND', 'ACTIVE')"
                         ),
                         {"id": uuid.uuid4()},
                     )

@@ -55,7 +55,7 @@ jobs:
           alembic downgrade base
           alembic upgrade head
       - name: Pytest with coverage
-        run: pytest -v --cov=app --cov-report=term-missing --cov-report=xml:coverage.xml --cov-report=html:htmlcov --cov-fail-under=85
+        run: pytest -v --cov=app --cov-report=term-missing --cov-report=xml:coverage.xml --cov-report=html:htmlcov --cov-fail-under=90
       - name: Concurrency suite
         run: pytest -v tests/test_phase1_money_integrity.py tests/test_p1_financial_correctness.py tests/test_p2_concurrency_suite.py -k concurrent
       - name: Coverage badge
