@@ -17,6 +17,8 @@ from app.core.metrics import (
     HTTP_REQUEST_DURATION_SECONDS,
     HTTP_REQUESTS_TOTAL,
     OUTBOX_DEAD_COUNT,
+    OUTBOX_PENDING_EVENTS,
+    collect_db_pool_metrics,
     render_prometheus_metrics,
 )
 from app.core.problem_details import register_problem_details_handlers as _register_problem_details
@@ -253,8 +255,11 @@ def prometheus_metrics(request: Request):
         with SessionLocal() as db:
             dead = int(db.scalar(select(func.count()).select_from(OutboxEvent).where(OutboxEvent.status == OutboxStatus.DEAD)) or 0)
             OUTBOX_DEAD_COUNT.set(dead)
+            pending = int(db.scalar(select(func.count()).select_from(OutboxEvent).where(OutboxEvent.status == OutboxStatus.PENDING)) or 0)
+            OUTBOX_PENDING_EVENTS.set(pending)
     except Exception as exc:
-        logger.warning("Failed to collect outbox dead count: %s", exc)
+        logger.warning("Failed to collect outbox metrics: %s", exc)
+    collect_db_pool_metrics(engine)
     payload, content_type = render_prometheus_metrics()
     return Response(content=payload, media_type=content_type)
 
