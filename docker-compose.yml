@@ -125,6 +125,16 @@ services:
     ports:
       - "127.0.0.1:9090:9090"
 
+  tempo:
+    image: grafana/tempo:2.6.1
+    container_name: finguard-tempo
+    command: ["-config.file=/etc/tempo/tempo.yml"]
+    volumes:
+      - ./monitoring/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+      - tempo_data:/var/tempo
+    ports:
+      - "127.0.0.1:3200:3200"
+
   grafana:
     image: grafana/grafana:11.2.2
     container_name: finguard-grafana
@@ -145,3 +155,4 @@ volumes:
   pgdata:
   redpanda_data:
   grafana_data:
+  tempo_data:

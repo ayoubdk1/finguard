@@ -11,6 +11,14 @@ from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from app.core.tracing import (
+    extract_trace_headers,
+    get_tracer,
+    inject_trace_headers,
+    record_span_exception,
+    span_id_ctx,
+    trace_id_ctx,
+)
 from app.db.models import OutboxEvent, OutboxStatus, ProcessedEvent
 from app.db.session import SessionLocal
 from app.services.resilience import (
@@ -66,6 +74,7 @@ def make_envelope(event: OutboxEvent) -> dict:
         "event_version": event.event_version,
         "occurred_at": created.astimezone(timezone.utc).isoformat(),
         "correlation_id": str(event.correlation_id),
+        "trace_headers": inject_trace_headers(),
         "payload": event.payload,
     }
 
@@ -170,12 +179,31 @@ def validate_transfer_event(envelope: dict) -> uuid.UUID:
 
 
 def record_processed_event(db: Session, envelope: dict) -> bool:
-    """Record event id once. Caller must commit DB before Kafka offset."""
-    event_id = validate_transfer_event(envelope)
-    statement = (
-        pg_insert(ProcessedEvent)
-        .values(event_id=event_id, event_type="TransferPosted")
-        .on_conflict_do_nothing(index_elements=["event_id"])
-        .returning(ProcessedEvent.event_id)
-    )
-    return db.scalar(statement) is not None
+    """Record event id once with distributed trace correlation. Caller must commit DB before Kafka offset."""
+    extracted = extract_trace_headers(envelope.get("trace_headers") if isinstance(envelope, dict) else None)
+    t_tok = trace_id_ctx.set(extracted[0]) if extracted else None
+    s_tok = span_id_ctx.set(extracted[1]) if extracted else None
+    tracer = get_tracer("finguard.consumer")
+    try:
+        with tracer.start_as_current_span("redpanda.consume TransferPosted") as span:
+            if extracted:
+                span.set_attribute("finguard.trace_id", extracted[0])
+                span.set_attribute("finguard.parent_span_id", extracted[1])
+            try:
+                event_id = validate_transfer_event(envelope)
+                span.set_attribute("finguard.event_type", "TransferPosted")
+                statement = (
+                    pg_insert(ProcessedEvent)
+                    .values(event_id=event_id, event_type="TransferPosted")
+                    .on_conflict_do_nothing(index_elements=["event_id"])
+                    .returning(ProcessedEvent.event_id)
+                )
+                return db.scalar(statement) is not None
+            except Exception as exc:
+                record_span_exception(span, exc)
+                raise
+    finally:
+        if s_tok is not None:
+            span_id_ctx.reset(s_tok)
+        if t_tok is not None:
+            trace_id_ctx.reset(t_tok)

@@ -66,6 +66,7 @@ describe('FinGuard Transfer API', () => {
                 credentials: 'include',
 
                 headers: {
+                    traceparent: expect.stringMatching(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/),
                     'Content-Type': 'application/json',
                     'Idempotency-Key': 'test-key-123',
                 },
