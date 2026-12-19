@@ -82,11 +82,26 @@ async function refreshAccessToken(): Promise<string | null> {
   return refreshPromise
 }
 
+function randomHex(bytes: number): string {
+  const arr = new Uint8Array(bytes)
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(arr)
+  } else {
+    for (let i = 0; i < bytes; i += 1) arr[i] = Math.floor(Math.random() * 256)
+  }
+  return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function generateTraceparent(): string {
+  return `00-${randomHex(16)}-${randomHex(8)}-01`
+}
+
 async function fetchWithAuth(
   url: string,
   options: RequestInit = {}
 ): Promise<Response> {
   const headers = {
+    traceparent: generateTraceparent(),
     ...getAuthHeaders(),
     ...(options.headers || {}),
   }
