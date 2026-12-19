@@ -3,6 +3,8 @@ import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.core.tracing import instrument_sqlalchemy_engine
+
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql+psycopg://finguard:finguard@localhost:5432/finguard",
@@ -23,3 +25,6 @@ engine = create_engine(
     connect_args=_connect_args,
 )
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+instrument_sqlalchemy_engine(engine)
