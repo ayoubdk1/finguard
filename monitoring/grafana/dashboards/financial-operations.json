@@ -1,0 +1,173 @@
+{
+  "uid": "finguard-financial-ops",
+  "title": "FinGuard ? Financial Operations",
+  "tags": [
+    "finguard",
+    "financial",
+    "ledger"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Transaction Volume (req/s)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(finguard_transactions_total[5m])) by (type, currency)",
+          "legendFormat": "{{type}} ({{currency}})"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Successful vs Failed Transactions",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(finguard_transactions_total{status=\"POSTED\"}[5m]))",
+          "legendFormat": "Succeeded"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(finguard_transaction_failures_total[5m]))",
+          "legendFormat": "Failed"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Transfer Processing Duration (p50 / p95)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum(rate(finguard_transaction_duration_seconds_bucket[5m])) by (le, type))",
+          "legendFormat": "p50 {{type}}"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum(rate(finguard_transaction_duration_seconds_bucket[5m])) by (le, type))",
+          "legendFormat": "p95 {{type}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "Currency Conversion Activity",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(finguard_transfers_total[5m])) by (currency, status)",
+          "legendFormat": "{{currency}} / {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Ledger Reconciliation Status",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "finguard_ledger_reconciliation_imbalance",
+          "legendFormat": "Imbalance (0 = OK)"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Last Reconciliation Run",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "finguard_ledger_reconciliation_last_run_timestamp_seconds * 1000",
+          "legendFormat": "Last Run"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsIso"
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
