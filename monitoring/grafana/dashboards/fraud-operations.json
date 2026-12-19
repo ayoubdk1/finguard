@@ -1,0 +1,140 @@
+{
+  "uid": "finguard-fraud-ops",
+  "title": "FinGuard ? Fraud Operations",
+  "tags": [
+    "finguard",
+    "fraud",
+    "ml"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Fraud Alerts Generated (rate)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(finguard_fraud_alerts_total[5m])) by (severity)",
+          "legendFormat": "{{severity}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Alerts Awaiting Investigation",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(finguard_fraud_alerts_total{decision=\"REVIEW\"})",
+          "legendFormat": "Pending Review"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Approved vs Blocked Alerts",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(finguard_fraud_alerts_total{decision=\"APPROVE\"}[5m]))",
+          "legendFormat": "Approved"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(finguard_fraud_alerts_total{decision=\"BLOCK\"}[5m]))",
+          "legendFormat": "Blocked"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Fraud Model Processing Duration (p95)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum(rate(finguard_fraud_model_duration_seconds_bucket[5m])) by (le, engine))",
+          "legendFormat": "p95 {{engine}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "Rule-based vs ML-based Detection Outcomes",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(finguard_fraud_decisions_total[5m])) by (engine, outcome)",
+          "legendFormat": "{{engine}} / {{outcome}}"
+        }
+      ]
+    }
+  ]
+}

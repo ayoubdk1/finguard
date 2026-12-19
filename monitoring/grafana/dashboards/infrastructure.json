@@ -1,0 +1,210 @@
+{
+  "uid": "finguard-infrastructure",
+  "title": "FinGuard ? Infrastructure",
+  "tags": [
+    "finguard",
+    "infra",
+    "platform"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "API CPU Utilization (rate)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(process_cpu_seconds_total[5m])",
+          "legendFormat": "CPU cores"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "API Memory Utilization (RSS)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "process_resident_memory_bytes",
+          "legendFormat": "Resident Memory"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "Database Connection Pool Usage",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "finguard_db_pool_size",
+          "legendFormat": "Pool Size"
+        },
+        {
+          "refId": "B",
+          "expr": "finguard_db_pool_checked_out",
+          "legendFormat": "Checked Out"
+        },
+        {
+          "refId": "C",
+          "expr": "finguard_db_pool_overflow",
+          "legendFormat": "Overflow"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Redis Health",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=~\".*redis.*\"}",
+          "legendFormat": "Redis Up"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Outbox Pending & Dead Events (Lag)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "finguard_outbox_pending_events",
+          "legendFormat": "Pending"
+        },
+        {
+          "refId": "B",
+          "expr": "finguard_outbox_dead_count",
+          "legendFormat": "DEAD"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Outbox Retries & Publish Failures",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(finguard_outbox_retry_attempts_total[5m])) by (event_type)",
+          "legendFormat": "Retries {{event_type}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(finguard_outbox_publish_failures_total[5m])) by (event_type)",
+          "legendFormat": "Failures {{event_type}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "API Response Times (p50 / p95)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum(rate(finguard_http_request_duration_seconds_bucket[5m])) by (le, path))",
+          "legendFormat": "p50 {{path}}"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum(rate(finguard_http_request_duration_seconds_bucket[5m])) by (le, path))",
+          "legendFormat": "p95 {{path}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
