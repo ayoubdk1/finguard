@@ -131,7 +131,7 @@ services:
     command: ["-config.file=/etc/tempo/tempo.yml"]
     volumes:
       - ./monitoring/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
-      - tempo_data:/tmp/tempo
+      - tempo_data:/var/tempo
     ports:
       - "127.0.0.1:3200:3200"
 
