@@ -14,7 +14,9 @@ class EmailSender(Protocol):
 
 class ConsoleEmailSender:
     def send_password_reset(self, to_email: str, reset_token: str) -> None:
-        logger.info("DEV password reset email queued for %s (token length=%d)", to_email, len(reset_token))
+        # Never log the reset credential or any derivative of it.
+        del reset_token
+        logger.info("DEV account recovery email queued for %s (console backend, not delivered)", to_email)
 
 
 class SMTPEmailSender:

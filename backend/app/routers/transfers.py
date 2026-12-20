@@ -412,7 +412,11 @@ def create_transfer(
                         LedgerEntry.amount < 0,
                     )
                 )
-                amount_vs_avg = (float(data.amount_cents) / float(avg_outgoing)) if (avg_outgoing and float(avg_outgoing) > 0) else 1.0
+                # Exact Decimal arithmetic on minor units; only the dimensionless ratio becomes float.
+                avg_outgoing_dec = Decimal(str(avg_outgoing)) if avg_outgoing is not None else Decimal(0)
+                amount_vs_avg = (
+                    float(Decimal(data.amount_cents) / avg_outgoing_dec) if avg_outgoing_dec > 0 else 1.0
+                )
                 normalized_usd_cents: int | None = data.amount_cents if source.currency == "USD" else None
                 if source.currency != "USD":
                     try:

@@ -1,0 +1,73 @@
+rules:
+  - id: finguard-raw-sql-fstring
+    languages: [python]
+    severity: ERROR
+    message: Avoid f-strings or string formatting inside SQLAlchemy text(); use bound parameters to prevent SQL injection.
+    pattern-either:
+      - pattern: text(f"...")
+      - pattern: text("...".format(...))
+      - pattern: text("..." % ...)
+      - pattern: $DB.execute(f"...")
+
+  - id: finguard-jwt-disable-verify
+    languages: [python]
+    severity: ERROR
+    message: Disabling JWT signature verification is forbidden.
+    pattern-either:
+      - pattern: 'jwt.decode(..., options={"verify_signature": False}, ...)'
+      - pattern: jwt.decode(..., verify=False, ...)
+
+  - id: finguard-weak-crypto-hash
+    languages: [python]
+    severity: WARNING
+    message: Avoid MD5 or SHA-1 for security-sensitive operations; use SHA-256+ or Argon2 for passwords.
+    pattern-either:
+      - pattern: hashlib.md5(...)
+      - pattern: hashlib.sha1(...)
+
+  - id: finguard-unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Unsafe deserialization or dynamic code execution detected (use json or yaml.safe_load).
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: yaml.load($X)
+      - pattern: eval(...)
+      - pattern: exec(...)
+
+  - id: finguard-log-sensitive-data
+    languages: [python]
+    severity: ERROR
+    message: Do not log credentials, tokens, MFA secrets, or sensitive financial identifiers.
+    patterns:
+      - pattern-either:
+          - pattern: logger.$LEVEL(..., $ARG, ...)
+          - pattern: logging.$LEVEL(..., $ARG, ...)
+      - metavariable-regex:
+          metavariable: $ARG
+          regex: (?i).*(password|mfa_secret|totp_secret|access_token|refresh_token|jwt_secret|api_key).*
+
+  - id: finguard-float-money-math
+    languages: [python]
+    severity: WARNING
+    message: Avoid float() conversion on integer minor-unit money fields (use int or Decimal).
+    pattern-either:
+      - pattern: float($X.amount_cents)
+      - pattern: float($X.balance_cents)
+
+  - id: finguard-ledger-entry-delete
+    languages: [python]
+    severity: ERROR
+    message: LedgerEntry is append-only; deleting ledger rows violates FinGuard accounting invariants.
+    pattern-either:
+      - pattern: $DB.query(LedgerEntry).filter(...).delete(...)
+      - pattern: delete(LedgerEntry)
+
+  - id: finguard-hardcoded-jwt-secret
+    languages: [python]
+    severity: ERROR
+    message: Potential hardcoded JWT secret; load secrets from environment or secret manager.
+    pattern-either:
+      - pattern: FINGUARD_JWT_SECRET = "..."
+      - pattern: JWT_SECRET = "..."
