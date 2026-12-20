@@ -1,2 +1,6 @@
-# Accepted low-risk or upstream-unfixed CVEs (reviewed weekly)
-# Example: CVE-XXXX-XXXX
+# FinGuard Trivy Vulnerability Exceptions
+# Policy: Every exception MUST include a ticket/owner, justification, and expiration date (exp:YYYY-MM-DD).
+# Cross-reference all entries in docs/security-allowlist.md.
+#
+# Format example:
+# CVE-XXXX-XXXX exp:2027-03-31 # Owner: security-team | Justification: Not reachable in runtime image | Tracking: #123
