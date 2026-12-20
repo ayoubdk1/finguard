@@ -117,6 +117,34 @@ jobs:
       - run: |
           docker build -t finguard-backend:ci ./backend
           docker build -t finguard-frontend:ci ./frontend
+      - name: Trivy filesystem & dependency scan (all severities report)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          severity: CRITICAL,HIGH,MEDIUM,LOW
+          ignore-unfixed: true
+          exit-code: "0"
+          trivyignores: .trivyignore
+      - name: Trivy filesystem & dependency gate (CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore
+      - name: Trivy Dockerfile & IaC misconfiguration scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          format: table
+          severity: CRITICAL,HIGH,MEDIUM,LOW
+          exit-code: "0"
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: finguard-backend:ci
@@ -131,6 +159,41 @@ jobs:
           exit-code: "1"
           ignore-unfixed: true
           severity: CRITICAL,HIGH
+      - name: Trivy backend MEDIUM/LOW visibility report
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: finguard-backend:ci
+          format: table
+          severity: MEDIUM,LOW
+          exit-code: "0"
+          trivyignores: .trivyignore
+      - name: Trivy frontend MEDIUM/LOW visibility report
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: finguard-frontend:ci
+          format: table
+          severity: MEDIUM,LOW
+          exit-code: "0"
+          trivyignores: .trivyignore
+      - name: Generate backend CycloneDX SBOM
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: finguard-backend:ci
+          format: cyclonedx
+          output: backend-sbom.cdx.json
+      - name: Generate frontend CycloneDX SBOM
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: finguard-frontend:ci
+          format: cyclonedx
+          output: frontend-sbom.cdx.json
+      - name: Upload Trivy SBOM artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-sboms
+          path: |
+            backend-sbom.cdx.json
+            frontend-sbom.cdx.json
 
   compose-smoke-test:
     runs-on: ubuntu-latest
