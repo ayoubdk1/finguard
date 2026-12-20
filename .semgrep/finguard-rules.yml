@@ -14,7 +14,7 @@ rules:
     severity: ERROR
     message: Disabling JWT signature verification is forbidden.
     pattern-either:
-      - pattern: jwt.decode(..., options={"verify_signature": False}, ...)
+      - pattern: 'jwt.decode(..., options={"verify_signature": False}, ...)'
       - pattern: jwt.decode(..., verify=False, ...)
 
   - id: finguard-weak-crypto-hash
