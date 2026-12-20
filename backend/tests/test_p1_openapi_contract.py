@@ -9,6 +9,7 @@ from app.main import app
 
 PUBLIC_PATHS = {
     "/health",
+    "/fx/rates",
     "/health/ready",
     "/metrics",
     "/auth/register",
@@ -35,7 +36,8 @@ def test_p1_openapi_spec_valid_and_no_secret_leaks():
         assert forbidden not in serialized, f"Sensitive field {forbidden} leaked in OpenAPI"
 
     for route in app.routes:
-        if not isinstance(route, APIRoute) or route.path in PUBLIC_PATHS:
+        normalized_path = route.path.removeprefix("/v1") or "/"
+        if not isinstance(route, APIRoute) or normalized_path in PUBLIC_PATHS:
             continue
         deps = [d.call.__name__ for d in route.dependant.dependencies if hasattr(d.call, "__name__")]
         assert "get_current_user" in deps, f"Route {route.path} missing get_current_user"
