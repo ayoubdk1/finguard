@@ -1,19 +1,32 @@
 # Security Policy
 
 ## Supported Versions
-Only the latest `main` branch of FinGuard is actively maintained with security patches.
+| Version / Branch | Supported |
+|------------------|-----------|
+| `main` (latest)  | Yes       |
+| Older commits / archived branches | No |
 
 ## Reporting a Vulnerability
 Please **do not** open a public GitHub issue for security vulnerabilities.
-Report security issues privately via GitHub Security Advisories for `ayoubdk1/finguard`, including:
-- Affected component or endpoint
-- Reproduction steps or proof of concept
-- Estimated impact
 
-We aim to acknowledge reports within 48 hours and provide a remediation timeline within 5 business days.
+Instead, report suspected vulnerabilities privately through **GitHub Security Advisories** (`Security` tab -> `Report a vulnerability` on this repository).
 
-## Security Controls
-- Mandatory authentication, RBAC (`CUSTOMER`, `FRAUD_ANALYST`, `AUDITOR`, `ADMIN`), TOTP MFA with 64-bit Argon2id backup codes
-- `httpOnly; SameSite=Strict` refresh cookies with `SELECT ... FOR UPDATE` reuse detection
-- Append-only double-entry ledger and SHA-256 hash-chained `audit_log`
-- Blocking CI security gates: `pip-audit`, `npm audit`, `Trivy`, `Gitleaks`, and `CodeQL`
+Please include:
+- A clear description of the vulnerability and affected component/endpoint.
+- Steps to reproduce or minimal proof-of-concept using isolated local/test data only.
+- Potential impact (e.g., unauthorized access, ledger integrity, data exposure).
+
+## Response Targets
+| Severity | Acknowledgement | Remediation Target (SLA) |
+|----------|-----------------|--------------------------|
+| Critical | <= 24 hours     | <= 48 hours              |
+| High     | <= 48 hours     | <= 7 days                |
+| Medium   | <= 5 business days | <= 30 days            |
+| Low      | <= 10 business days | <= 90 days           |
+
+## Governance & Related Documentation
+- Security governance & policies: `docs/security-governance.md`
+- STRIDE threat model & attack surface: `docs/stride-threat-model.md`
+- Token storage architecture: `docs/threat-model.md`
+- Vulnerability allowlist & expiry policy: `docs/security-allowlist.md`
+- DAST triage & OWASP API Top 10 mapping: `docs/dast-zap.md`
