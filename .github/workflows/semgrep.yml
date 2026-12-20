@@ -1,0 +1,41 @@
+name: FinGuard Semgrep SAST
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - "backend/app/**"
+      - "frontend/src/**"
+      - ".semgrep/**"
+      - ".github/workflows/semgrep.yml"
+  pull_request:
+    branches: [main, master]
+    paths:
+      - "backend/app/**"
+      - "frontend/src/**"
+      - ".semgrep/**"
+      - ".github/workflows/semgrep.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  semgrep:
+    name: Semgrep SAST
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:1.99.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run FinGuard custom & OWASP rules
+        run: >
+          semgrep scan
+          --config .semgrep/finguard-rules.yml
+          --config p/python
+          --config p/fastapi
+          --config p/jwt
+          --config p/owasp-top-ten
+          --error
+          --metrics=off
+          backend/app frontend/src
