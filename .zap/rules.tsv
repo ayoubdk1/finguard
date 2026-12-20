@@ -1,0 +1,17 @@
+# FinGuard OWASP ZAP Rule Configuration
+# Format: <rule-id>	<ACTION: FAIL|WARN|IGNORE|INFO>	<justification>
+# Policy: Every IGNORE entry must reference an owner, justification, and review date in docs/dast-zap.md.
+#
+# High-signal API security rules enforced as release gates (FAIL):
+10020	WARN	Missing Anti-clickjacking Header (JSON API responses)
+10021	WARN	X-Content-Type-Options Header Missing
+10035	WARN	Strict-Transport-Security Header Not Set (verify at TLS terminator/reverse proxy)
+10054	FAIL	Cookie without SameSite Attribute
+10010	FAIL	Cookie No HttpOnly Flag
+10011	FAIL	Cookie Without Secure Flag
+10096	WARN	Timestamp Disclosure
+10098	WARN	Cross-Domain Misconfiguration
+40018	FAIL	SQL Injection
+40012	FAIL	Cross Site Scripting (Reflected)
+40014	FAIL	Cross Site Scripting (Persistent)
+90022	FAIL	Application Error Disclosure (stack traces / 5xx leaks)
