@@ -1,0 +1,98 @@
+{
+  "name": "FinGuard Dev Container",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": "."
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
+      "moby": false,
+      "dockerDashComposeVersion": "v2"
+    }
+  },
+  "remoteUser": "vscode",
+  "containerEnv": {
+    "PYTHONPATH": "${containerWorkspaceFolder}/backend",
+    "DATABASE_URL": "postgresql+psycopg://finguard:finguard_dev_password@127.0.0.1:5433/finguard_test",
+    "FINGUARD_REDIS_URL": "redis://127.0.0.1:6379/0",
+    "FINGUARD_ENV": "development"
+  },
+  "forwardPorts": [
+    5173,
+    8088,
+    8000,
+    5433,
+    6379,
+    19092,
+    9090,
+    3000,
+    3200
+  ],
+  "portsAttributes": {
+    "5173": {
+      "label": "Frontend (Vite Dev)"
+    },
+    "8088": {
+      "label": "Frontend (Nginx)"
+    },
+    "8000": {
+      "label": "Backend (FastAPI)"
+    },
+    "5433": {
+      "label": "PostgreSQL"
+    },
+    "6379": {
+      "label": "Redis"
+    },
+    "19092": {
+      "label": "Redpanda (Kafka)"
+    },
+    "9090": {
+      "label": "Prometheus"
+    },
+    "3000": {
+      "label": "Grafana"
+    },
+    "3200": {
+      "label": "Tempo"
+    }
+  },
+  "postCreateCommand": "bash -c '[ -f .env ] || cp .env.example .env; pip install --user -r backend/requirements.lock -r backend/requirements-dev.txt && npm --prefix frontend ci'",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "charliermarsh.ruff",
+        "ms-python.mypy-type-checker",
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "ms-azuretools.vscode-docker",
+        "mtxr.sqltools",
+        "mtxr.sqltools-driver-pg",
+        "redhat.vscode-yaml"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "/usr/local/bin/python",
+        "python.testing.pytestEnabled": true,
+        "python.testing.pytestArgs": [
+          "backend/tests"
+        ],
+        "[python]": {
+          "editor.defaultFormatter": "charliermarsh.ruff",
+          "editor.formatOnSave": true
+        },
+        "eslint.workingDirectories": [
+          "frontend"
+        ],
+        "editor.tabSize": 2,
+        "[python].editor.tabSize": 4
+      }
+    }
+  },
+  "hostRequirements": {
+    "cpus": 4,
+    "memory": "8gb",
+    "storage": "32gb"
+  }
+}
