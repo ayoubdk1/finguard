@@ -1,0 +1,62 @@
+﻿site_name: FinGuard Documentation
+site_description: Full-stack core banking and fraud-prevention platform
+repo_url: https://github.com/ayoubdk1/finguard
+repo_name: ayoubdk1/finguard
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+plugins:
+  - search
+markdown_extensions:
+  - admonition
+  - tables
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+nav:
+  - Home: index.md
+  - Getting Started:
+      - Installation: getting-started/installation.md
+      - Docker Setup: getting-started/docker-setup.md
+      - GitHub Codespaces: codespaces-onboarding.md
+      - Troubleshooting: getting-started/troubleshooting.md
+  - Architecture:
+      - Overview & Auth Flow: architecture/overview.md
+      - ADRs: architecture-and-adrs.md
+      - Database Schema: architecture/database.md
+      - Ledger Rules: ledger-rules.md
+      - Event-Driven Design: architecture/event-driven-design.md
+      - Event Contracts: event-contracts.md
+  - Development:
+      - Backend & API: development/backend.md
+      - Frontend: development/frontend.md
+      - Testing Guide: testing-architecture.md
+      - Load Testing: load-testing.md
+      - Debugging: development/debugging.md
+  - Fraud & ML:
+      - Risk Policy: risk-policy.md
+      - Risk Evaluation: risk-evaluation.md
+      - ML Evaluation: ml-evaluation.md
+      - Dataset Card: dataset-card.md
+  - Security & Governance:
+      - STRIDE Threat Model: stride-threat-model.md
+      - Token & Auth Threat Model: threat-model.md
+      - Security Governance: security-governance.md
+      - Security Allowlist: security-allowlist.md
+      - DAST (OWASP ZAP): dast-zap.md
+      - Compliance & Retention: compliance-and-retention.md
+  - DevOps:
+      - CI/CD Pipeline: devops/ci-cd.md
+      - Monitoring & Observability: observability.md
+      - Deployment: devops/deployment.md
+  - Contributing:
+      - Workflow: contributing/workflow.md
+      - Pull Requests: contributing/pull-requests.md
+      - Student Guide: contributing/student-guide.md
