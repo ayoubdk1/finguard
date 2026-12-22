@@ -1,0 +1,29 @@
+name: Infrastructure / DevOps
+description: Propose CI/CD, Docker, Dev Container, monitoring, or deployment changes
+labels: [infrastructure]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Docker / Compose
+        - CI/CD Workflows
+        - Dev Container / Codespaces
+        - Monitoring / Tracing
+        - Security Scanning
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary & motivation
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification plan
+      description: How will this change be tested safely?
+    validations:
+      required: true
