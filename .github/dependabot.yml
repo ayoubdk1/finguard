@@ -16,3 +16,6 @@ updates:
     directory: "/backend"
     schedule:
       interval: "weekly"
+    ignore:
+      - dependency-name: "python"
+        versions: [">=3.14"]
