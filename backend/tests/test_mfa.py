@@ -73,7 +73,7 @@ def test_mfa_setup_and_enable_flow(monkeypatch):
     assert final_data["refresh_token"]
 
     # 6. Disable MFA
-    disable_code = pyotp.TOTP(secret).at(int(time.time()) + 30)
+    disable_code = pyotp.TOTP(secret).at(fixed_now + 30)
     disable_resp = client.post(
         "/auth/mfa/disable",
         headers={"Authorization": f"Bearer {final_data['access_token']}"},
