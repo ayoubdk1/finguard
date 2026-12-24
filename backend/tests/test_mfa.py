@@ -30,7 +30,7 @@ def _create_authenticated_user():
     return email, password, token_data["access_token"]
 
 
-def test_mfa_setup_and_enable_flow():
+def test_mfa_setup_and_enable_flow(monkeypatch):
     email, password, access_token = _create_authenticated_user()
     headers = {"Authorization": f"Bearer {access_token}"}
 
@@ -46,8 +46,10 @@ def test_mfa_setup_and_enable_flow():
     assert bad_resp.status_code == 400
 
     # 3. Enable with valid code
-    import time
-    valid_code = pyotp.TOTP(secret).at(int(time.time()) - 30)
+    fixed_now = 1_700_000_010
+    from types import SimpleNamespace
+    monkeypatch.setattr("app.security.mfa.time", SimpleNamespace(time=lambda: fixed_now))
+    valid_code = pyotp.TOTP(secret).at(fixed_now - 30)
     ok_resp = client.post("/auth/mfa/enable", headers=headers, json={"code": valid_code})
     assert ok_resp.status_code == 200
 
@@ -60,7 +62,7 @@ def test_mfa_setup_and_enable_flow():
     assert not mfa_data["access_token"]
 
     # 5. Complete login with MFA challenge
-    totp_now = pyotp.TOTP(secret).now()
+    totp_now = pyotp.TOTP(secret).at(fixed_now)
     final_login = client.post(
         "/auth/mfa/login",
         json={"mfa_token": mfa_data["mfa_token"], "code": totp_now},
@@ -71,7 +73,7 @@ def test_mfa_setup_and_enable_flow():
     assert final_data["refresh_token"]
 
     # 6. Disable MFA
-    disable_code = pyotp.TOTP(secret).at(int(time.time()) + 30)
+    disable_code = pyotp.TOTP(secret).at(fixed_now + 30)
     disable_resp = client.post(
         "/auth/mfa/disable",
         headers={"Authorization": f"Bearer {final_data['access_token']}"},
