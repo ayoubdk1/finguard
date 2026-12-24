@@ -30,6 +30,13 @@ nav:
   - Architecture:
       - Overview & Auth Flow: architecture/overview.md
       - ADRs: architecture-and-adrs.md
+      - ADR Decisions:
+          - Overview: architecture/decisions/README.md
+          - 0001 PostgreSQL: architecture/decisions/0001-postgresql-as-primary-database.md
+          - 0002 Double-Entry Ledger: architecture/decisions/0002-double-entry-ledger.md
+          - 0003 Redpanda: architecture/decisions/0003-redpanda-event-processing.md
+          - 0004 Outbox Pattern: architecture/decisions/0004-outbox-pattern.md
+          - Template: architecture/decisions/template.md
       - Database Schema: architecture/database.md
       - Ledger Rules: ledger-rules.md
       - Event-Driven Design: architecture/event-driven-design.md
